@@ -3130,7 +3130,7 @@ if (targetTableNo) {
 
 // 🚀 MOBILE APK GITHUB UPDATE DETECTOR
 const CURRENT_MOBILE_VERSION = "1.0.21";
-const GITHUB_REPO_PATH = "akilaprasanna75-glitch/restaurant-erp";
+const GITHUB_REPO_PATH = "akilaprasanna75-glitch/system.lk-erp";
 
 async function checkForMobileAppUpdates() {
   if (window.electronAPI) return;
