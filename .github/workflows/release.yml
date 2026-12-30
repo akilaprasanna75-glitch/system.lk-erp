@@ -94,7 +94,20 @@ jobs:
           cd mobile-build
           npm init -y
           npm install --legacy-peer-deps @capacitor/core@^6.0.0 @capacitor/cli@^6.0.0 @capacitor/android@^6.0.0
-          npx cap init "Restaurant ERP" "com.restauranterp.pos" --web-dir www
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.restauranterp.pos",
+            "appName": "Restaurant ERP",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https",
+              "cleartext": true
+            },
+            "android": {
+              "allowMixedContent": true
+            }
+          }
+          EOF
           npx cap add android
           node -e "const fs=require('fs'); const p='android/app/src/main/AndroidManifest.xml'; let s=fs.readFileSync(p,'utf8'); if(!s.includes('usesCleartextTraffic')){ s=s.replace(/<application(\s)/, '<application android:usesCleartextTraffic=\"true\"\$1'); fs.writeFileSync(p,s); }"
           sed -i "s/versionCode .*/versionCode ${{ steps.meta.outputs.code }}/" android/app/build.gradle
