@@ -1,0 +1,152 @@
+name: Build & Release EXE + Android APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Compile fresh offline Tailwind CSS for ERP
+        shell: bash
+        run: |
+          npm install
+          npm run build
+          mkdir -p erp/vendor
+          cp dist/assets/*.css erp/vendor/tailwind.min.css
+
+      - name: Build Electron Windows EXE + latest.yml
+        working-directory: erp
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm install
+          npm run build-vendor
+          npx electron-builder --win --x64 --publish never
+
+      - name: Upload Windows Release Assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-assets
+          path: |
+            erp/dist/*.exe
+            erp/dist/*.blockmap
+            erp/dist/latest.yml
+
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Compile fresh Tailwind CSS and Firebase vendor bundle
+        run: |
+          npm install
+          npm run build
+          mkdir -p erp/vendor
+          cp dist/assets/*.css erp/vendor/tailwind.min.css
+          cd erp
+          npm install
+          npm run build-vendor
+
+      - name: Read app version
+        id: meta
+        run: |
+          VER=$(node -p "require('./erp/package.json').version")
+          CODE=$(node -e "const p='${VER}'.split('.').map(n=>parseInt(n,10)||0); console.log(p[0]*10000 + p[1]*100 + p[2]);")
+          echo "version=$VER" >> $GITHUB_OUTPUT
+          echo "code=$CODE" >> $GITHUB_OUTPUT
+
+      - name: Build Android APK via Capacitor
+        run: |
+          mkdir -p mobile-build/www
+          cp erp/index.html erp/customer-display.html mobile-build/www/
+          cp erp/*.js mobile-build/www/
+          rm -f mobile-build/www/main.js mobile-build/www/preload.js mobile-build/www/offline-vault.js mobile-build/www/vendor-entry.js
+          cp -r erp/vendor mobile-build/www/vendor
+          cp -r erp/webfonts mobile-build/www/webfonts
+          cd mobile-build
+          npm init -y
+          npm install @capacitor/core@^6.0.0 @capacitor/cli@^6.0.0 @capacitor/android@^6.0.0
+          npx cap init "Restaurant ERP" "com.restauranterp.pos" --web-dir www
+          npx cap add android
+          sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
+          sed -i "s/versionCode .*/versionCode ${{ steps.meta.outputs.code }}/" android/app/build.gradle
+          sed -i "s/versionName .*/versionName \"${{ steps.meta.outputs.version }}\"/" android/app/build.gradle
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          mkdir -p ../../apk-out
+          cp app/build/outputs/apk/debug/app-debug.apk "../../apk-out/RestaurantERP-v${{ steps.meta.outputs.version }}.apk"
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-assets
+          path: apk-out/*.apk
+
+  publish-release:
+    needs: [build-windows-exe, build-android-apk]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read app version
+        id: meta
+        run: |
+          VER=$(node -p "require('./erp/package.json').version")
+          echo "version=$VER" >> $GITHUB_OUTPUT
+          echo "tag=v$VER" >> $GITHUB_OUTPUT
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-release-assets
+          path: release-files
+
+      - name: Download Android artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: android-release-assets
+          path: release-files
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Restaurant ERP ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          make_latest: "true"
+          files: |
+            release-files/*.exe
+            release-files/*.blockmap
+            release-files/latest.yml
+            release-files/*.apk
