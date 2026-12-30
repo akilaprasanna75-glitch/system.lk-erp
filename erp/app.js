@@ -496,9 +496,15 @@ export function openPendingOfflineBillsView() {
 window.openPendingOfflineBillsView = openPendingOfflineBillsView;
 
 function withCloudTimeout(promise, ms = 5000) {
+  let timerId = null;
+  const timeoutPromise = new Promise((_, rej) => {
+    timerId = setTimeout(() => rej(new Error("Cloud Sync Timeout")), ms);
+  });
   return Promise.race([
-    promise,
-    new Promise((_, rej) => setTimeout(() => rej(new Error("Cloud Sync Timeout")), ms))
+    Promise.resolve(promise).finally(() => {
+      if (timerId) clearTimeout(timerId);
+    }),
+    timeoutPromise
   ]);
 }
 
@@ -1784,12 +1790,20 @@ async function finalizeCloudUserLogin(activeUser) {
   activeLoginProcessingUid = activeUser.uid;
   activeLoginProcessingPromise = (async () => {
     try {
-      let snap = await withCloudTimeout(get(ref(dbInstance, `users/${activeUser.uid}`)), 8000);
+      let snap = null;
       let attempts = 0;
-      while (!snap.exists() && attempts < 3) {
-        await new Promise(r => setTimeout(r, 600));
-        snap = await withCloudTimeout(get(ref(dbInstance, `users/${activeUser.uid}`)), 6000);
+      while (attempts < 3) {
+        try {
+          snap = await withCloudTimeout(get(ref(dbInstance, `users/${activeUser.uid}`)), attempts === 0 ? 15000 : 10000);
+          if (snap && snap.exists()) break;
+        } catch (fetchErr) {
+          if (attempts >= 2) throw fetchErr;
+        }
+        await new Promise(r => setTimeout(r, 800));
         attempts++;
+      }
+      if (!snap) {
+        throw new Error("Cloud Sync Timeout");
       }
       
       if (!snap.exists()) {
@@ -1894,11 +1908,26 @@ async function finalizeCloudUserLogin(activeUser) {
       updatePendingSyncBadgeUI();
     } catch (err) {
       pendingTerminalCreds = null;
-      console.error("Auth state error:", err);
+      const isTimeout = err && err.message === "Cloud Sync Timeout";
+      if (isTimeout) {
+        console.warn("Cloud login sync timed out:", err.message);
+      } else {
+        console.error("Auth state error:", err);
+      }
       if (!navigator.onLine && localStorage.getItem("pairedHotelTenantId")) {
         showLiveToast("⚡ Offline Mode Active", "Internet නොමැති බැවින් Local Offline දත්ත භාවිත වේ.", "info", "fa-bolt");
       } else if (sessionStorage.getItem("erp_offline_pin_session") !== "true") {
-        renderAuthAlert("දත්ත ලබාගැනීමේ දෝෂයකි (හෝ Internet දුර්වලයි): " + err.message, true);
+        if (isTimeout) {
+          const hasPaired = !!localStorage.getItem("pairedHotelTenantId");
+          renderAuthAlert(
+            hasPaired
+              ? "Internet සම්බන්ධතාවය මන්දගාමී බැවින් Cloud දත්ත ලබාගත නොහැකි විය. කරුණාකර නැවත Login වන්න, නැතහොත් Offline PIN Tab එක භාවිත කරන්න."
+              : "Internet සම්බන්ධතාවය මන්දගාමී බැවින් Cloud සේවාදායකයට සම්බන්ධ වීමට නොහැකි විය. කරුණාකර නැවත උත්සාහ කරන්න.",
+            true
+          );
+        } else {
+          renderAuthAlert("දත්ත ලබාගැනීමේ දෝෂයකි (හෝ Internet දුර්වලයි): " + err.message, true);
+        }
       }
     } finally {
       activeLoginProcessingUid = null;
