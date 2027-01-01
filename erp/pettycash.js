@@ -391,6 +391,7 @@ export function renderPettyCashTable() {
 }
 
 export async function deletePettyCash(id) {
+  if (window.requireManagerPinOrPermission && !(await window.requireManagerPinOrPermission("pettyCash", "Petty Cash සටහන මකා දැමීම"))) return;
   if (confirm("මෙම සටහන මකා දැමීමට අවශ්‍යද?")) {
     if (erpState.pettyCash) delete erpState.pettyCash[id];
     renderPettyCashTable();

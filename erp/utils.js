@@ -224,15 +224,37 @@ export async function downloadCSVFile(csvContent, filename) {
   const BOM = "\uFEFF";
   const fullCsv = BOM + csvContent;
 
-  // 1. Desktop PC / Browser Standard Download
+  // 1A. Windows Electron Native Save-As Dialog (Prevents silent blocked downloads)
+  if (window.electronAPI && window.electronAPI.saveCsvFile) {
+    try {
+      const saveRes = await window.electronAPI.saveCsvFile({
+        defaultFileName: filename,
+        csvContent: fullCsv
+      });
+      if (saveRes && saveRes.canceled) return;
+      if (!saveRes || !saveRes.success) {
+        throw new Error(saveRes?.error || "CSV save failed");
+      }
+      showLiveToast("📊 Report Exported", `${filename} සාර්ථකව Excel (CSV) ලෙස Save විය.`, "success", "fa-file-excel");
+      return;
+    } catch (err) {
+      showLiveToast("⚠️ CSV Error", "CSV Save කිරීමේ දෝෂයක්: " + err.message, "warning", "fa-triangle-exclamation");
+      return;
+    }
+  }
+
+  // 1B. Desktop Web Browser Standard Download (DOM-attached + delayed revoke)
   if (!isMobileOrApkClient() || (window.electronAPI && window.electronAPI.savePdf)) {
     const blob = new Blob([fullCsv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = filename;
+    a.style.display = "none";
+    document.body.appendChild(a);
     a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
     showLiveToast("📊 Report Exported", `${filename} සාර්ථකව Excel (CSV) ලෙස බාගත විය.`, "success", "fa-file-excel");
     return;
   }

@@ -559,6 +559,30 @@ ipcMain.handle('save-backup-file', async (event, { defaultFileName, jsonContent 
   }
 });
 
+// 📊 5C. NATIVE EXCEL / CSV SAVE-AS DIALOG
+ipcMain.handle('save-csv-file', async (event, { defaultFileName, csvContent } = {}) => {
+  try {
+    const rawName = typeof defaultFileName === 'string' ? defaultFileName : 'Report.csv';
+    const safeName = path.basename(rawName).replace(/[^a-zA-Z0-9._-]/g, '_') || 'Report.csv';
+    const finalName = safeName.toLowerCase().endsWith('.csv') ? safeName : `${safeName}.csv`;
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: 'Save Excel / CSV Report',
+      defaultPath: path.join(app.getPath('downloads'), finalName),
+      filters: [{ name: 'CSV Spreadsheet (*.csv)', extensions: ['csv'] }]
+    });
+    if (result.canceled || !result.filePath) {
+      return { success: false, canceled: true };
+    }
+    fs.writeFileSync(result.filePath, typeof csvContent === 'string' ? csvContent : '', 'utf8');
+    return { success: true, path: result.filePath };
+  } catch (err) {
+    console.error("CSV save failed:", err);
+    return { success: false, error: err.message };
+  } finally {
+    restoreWindowNativeFocus();
+  }
+});
+
 // 🖨️ 6. ROCK-SOLID DIRECT PRINT ENGINE
 let lastPrintTimestamp = 0;
 let lastPrintedSignature = "";

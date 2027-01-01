@@ -657,6 +657,7 @@ export function applyStaffRolePreset(preset) {
 
   const presetMaps = {
     cashier: ["pos", "tables", "customers", "shiftHandover"],
+    shift_supervisor: ["pos", "tables", "kitchen", "customers", "pettyCash", "shiftHandover", "dayEnd"],
     cook: ["kitchen"],
     waiter: ["tables", "pos"],
     manager: ["pos", "tables", "kitchen", "menu", "inventory", "suppliersGrn", "customers", "pettyCash", "shiftHandover", "dayEnd", "reports"],

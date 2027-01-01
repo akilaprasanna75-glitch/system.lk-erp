@@ -29,25 +29,83 @@ export function getCompatibleUnits(baseUnit) {
   return ["pcs"];
 }
 
-// 🔒 STRICT BOM RECIPE UNIT CONVERSION HELPER
-export function convertRecipeQtyToBaseUnit(rawItemUnit, recipeQty, recipeUnit) {
-  const rQty = parseFloat(recipeQty || 0);
+// 🔒 STRICT BOM RECIPE UNIT CONVERSION HELPER (NaN / NEGATIVE / UNIT-MISMATCH SAFE)
+export function convertRecipeQtyToBaseUnit(rawItemUnit, recipeQty, recipeUnit, onMismatch = null) {
+  const rQty = parseFloat(recipeQty);
+  if (!Number.isFinite(rQty) || rQty <= 0) return 0;
+
   const rUnit = (recipeUnit || rawItemUnit || "").toLowerCase().trim();
   const baseUnit = (rawItemUnit || "").toLowerCase().trim();
-  
+
+  if (!baseUnit) return rQty;
+  if (baseUnit === rUnit) return rQty;
+
   // Weight Family
   if (baseUnit === "kg" && rUnit === "g") return rQty / 1000;
   if (baseUnit === "g" && rUnit === "kg") return rQty * 1000;
-  
+
   // Volume Family
   if (baseUnit === "l" && rUnit === "ml") return rQty / 1000;
   if (baseUnit === "ml" && rUnit === "l") return rQty * 1000;
-  
-  // Same unit or count family (pcs)
-  if (baseUnit === rUnit) return rQty;
-  
-  return rQty;
+
+  // Cross-family unit mismatch (e.g., kg vs ml, pcs vs g) — safely return 0 instead of inflating cost
+  if (typeof onMismatch === "function") {
+    onMismatch(baseUnit, rUnit);
+  }
+  console.warn(`BOM unit mismatch: raw base unit "${baseUnit}" vs recipe unit "${rUnit}" — returning 0.`);
+  return 0;
 }
+
+// Live BOM Cost helper for any dish object (works for dishes & cocktails)
+export function computeLiveDishCost(dish) {
+  if (!dish || typeof dish !== "object") return 0;
+  const ingredients = Array.isArray(dish.ingredients) ? dish.ingredients : [];
+  if (ingredients.length === 0) {
+    const stored = parseFloat(dish.foodCost);
+    return Number.isFinite(stored) && stored >= 0 ? Math.round(stored * 100) / 100 : 0;
+  }
+  let total = 0;
+  for (const ing of ingredients) {
+    if (!ing || !ing.rawId) continue;
+    const rawItem = erpState.rawItems?.[ing.rawId];
+    if (!rawItem) continue;
+    const unitCost = parseFloat(rawItem.cost);
+    if (!Number.isFinite(unitCost) || unitCost <= 0) continue;
+    const convertedQty = convertRecipeQtyToBaseUnit(rawItem.unit, ing.qty, ing.unit);
+    if (!Number.isFinite(convertedQty) || convertedQty <= 0) continue;
+    total += unitCost * convertedQty;
+  }
+  return Number.isFinite(total) && total >= 0 ? Math.round(total * 100) / 100 : 0;
+}
+
+// Auto-recalculate stored foodCost for all dishes/cocktails referencing a raw material
+export async function recalculateDishesUsingRawItem(rawId) {
+  if (!rawId || !erpState.dishes) return 0;
+  let updatedCount = 0;
+  for (const [dishId, dish] of Object.entries(erpState.dishes)) {
+    if (!dish || !Array.isArray(dish.ingredients)) continue;
+    if (!dish.ingredients.some(ing => ing && ing.rawId === rawId)) continue;
+    const newCost = computeLiveDishCost(dish);
+    const oldCost = parseFloat(dish.foodCost);
+    if (!Number.isFinite(oldCost) || Math.abs(newCost - oldCost) >= 0.01) {
+      dish.foodCost = newCost;
+      updatedCount++;
+      if (dbRef && updateFn && currentTenant) {
+        updateFn(dbRef(`tenants/${currentTenant}/dishes/${dishId}`), {
+          foodCost: newCost,
+          updatedAt: new Date().toISOString()
+        }).catch(() => {});
+      }
+    }
+  }
+  if (updatedCount > 0) {
+    try { renderMenuDishesTable(); } catch (e) {}
+    try { if (typeof renderPromotionsTable === "function") renderPromotionsTable(); } catch (e) {}
+  }
+  return updatedCount;
+}
+window.recalculateDishesUsingRawItem = recalculateDishesUsingRawItem;
+window.computeLiveDishCost = computeLiveDishCost;
 
 // 🍹 DISH STATION TARGET IDENTIFIER (KOT VS BOT)
 export function getDishStationTarget(dishId) {
@@ -166,6 +224,7 @@ export function renderDishCategoryListUI() {
 }
 
 export async function deleteDishCategory(id) {
+  if (window.requireManagerPinOrPermission && !(await window.requireManagerPinOrPermission("menu", "Dish Category මකා දැමීම"))) return;
   if (confirm("මෙම Category එක මකා දැමීමට අවශ්‍යද?")) {
     if (erpState.dishCategories) delete erpState.dishCategories[id];
     renderDishCategoryListUI();
@@ -284,33 +343,47 @@ export function onRecipeIngredientChange(sel) {
 
 export function calculateDishCostAndMargin() {
   let totalCost = 0;
+  let mismatchFound = null;
   const rows = document.querySelectorAll(".ingredient-row");
   rows.forEach(r => {
     const sel = r.querySelector(".ing-select");
     const qtyInput = r.querySelector(".ing-qty");
     const unitSelect = r.querySelector(".ing-unit");
-    
+
     const rawId = sel ? sel.value : null;
     const qty = parseFloat(qtyInput ? qtyInput.value : 0);
     const unit = unitSelect ? unitSelect.value : "";
-    
-    if (rawId && erpState.rawItems[rawId]) {
+
+    if (rawId && erpState.rawItems?.[rawId] && Number.isFinite(qty) && qty > 0) {
       const rawItem = erpState.rawItems[rawId];
-      const convertedQty = convertRecipeQtyToBaseUnit(rawItem.unit, qty, unit);
-      const unitCost = parseFloat(rawItem.cost || 0);
-      totalCost += (unitCost * convertedQty);
+      const convertedQty = convertRecipeQtyToBaseUnit(rawItem.unit, qty, unit, (baseU, recU) => {
+        mismatchFound = `${rawItem.name || "Ingredient"} (${baseU} vs ${recU})`;
+      });
+      const unitCost = parseFloat(rawItem.cost);
+      if (Number.isFinite(unitCost) && unitCost > 0 && Number.isFinite(convertedQty) && convertedQty > 0) {
+        totalCost += (unitCost * convertedQty);
+      }
     }
   });
-  
-  totalCost = Math.round(totalCost * 100) / 100;
-  const price = parseFloat(document.getElementById("dishPrice")?.value || 0);
-  const margin = price > 0 ? (((price - totalCost) / price) * 100).toFixed(1) : 0;
-  
+
+  if (mismatchFound) {
+    showLiveToast("⚠️ Unit Mismatch", `${mismatchFound}: නොගැළපෙන මිනුම් ඒකකයකි (Cost 0 ලෙස සලකා ඇත).`, "warning", "fa-scale-balanced");
+  }
+
+  totalCost = Number.isFinite(totalCost) && totalCost >= 0 ? Math.round(totalCost * 100) / 100 : 0;
+  const rawPrice = parseFloat(document.getElementById("dishPrice")?.value);
+  const price = Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : 0;
+  const marginVal = price > 0 ? (((price - totalCost) / price) * 100) : 0;
+  const margin = Number.isFinite(marginVal) ? marginVal.toFixed(1) : "0.0";
+
   const costEl = document.getElementById("summaryFoodCost");
   const marginEl = document.getElementById("summaryProfitMargin");
   if (costEl) costEl.innerText = `Rs. ${totalCost.toFixed(2)}`;
-  if (marginEl) marginEl.innerText = `${margin}%`;
-  
+  if (marginEl) {
+    marginEl.innerText = `${margin}%`;
+    marginEl.classList.toggle("text-red-600", parseFloat(margin) < 0);
+  }
+
   return totalCost;
 }
 
@@ -416,9 +489,12 @@ export function renderMenuDishesTable() {
   
   tbody.innerHTML = "";
   list.forEach(([id, dish]) => {
-    const cost = parseFloat(dish.foodCost || 0);
-    const price = parseFloat(dish.price || 0);
-    const margin = price > 0 ? (((price - cost) / price) * 100).toFixed(1) : 0;
+    const cost = computeLiveDishCost(dish);
+    const rawPrice = parseFloat(dish.price);
+    const price = Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : 0;
+    const marginVal = price > 0 ? (((price - cost) / price) * 100) : 0;
+    const margin = Number.isFinite(marginVal) ? marginVal.toFixed(1) : "0.0";
+    const marginCls = parseFloat(margin) < 0 ? "text-red-600" : (parseFloat(margin) < 30 ? "text-amber-600" : "text-green-600");
     const station = getDishStationTarget(id);
     const isBar = station === "bar";
     const isK2 = station === "kitchen2";
@@ -426,18 +502,18 @@ export function renderMenuDishesTable() {
     const tr = document.createElement("tr");
     tr.className = "hover:bg-gray-50 border-b border-gray-100";
     tr.innerHTML = `
-      <td class="p-3.5">
+      <td class="p-3.5 min-w-[160px]">
         <span class="font-bold text-gray-800 block">${escapeHTML(dish.name)}</span>
         <span class="text-[9px] font-extrabold ${isBar ? 'text-purple-700' : isK2 ? 'text-orange-600' : 'text-yellow-700'} uppercase">
           ${isBar ? '🍹 Bar Ticket (BOT)' : isK2 ? '🔥 Kitchen 2 Ticket (KOT 2)' : '👨‍🍳 Kitchen Ticket (KOT)'}
         </span>
       </td>
-      <td class="p-3.5"><span class="bg-gray-100 text-gray-700 px-2 py-0.5 rounded-md text-[10px] font-bold">${escapeHTML(dish.category || 'General')}</span></td>
-      <td class="p-3.5 font-bold text-blue-600">Rs. ${price.toFixed(2)}</td>
-      <td class="p-3.5 font-semibold text-gray-600">Rs. ${cost.toFixed(2)}</td>
-      <td class="p-3.5"><span class="text-green-600 font-black">${margin}%</span></td>
-      <td class="p-3.5"><span class="bg-green-50 text-green-700 px-2 py-0.5 rounded-full text-[10px] font-bold">Active</span></td>
-      <td class="p-3.5 text-right space-x-2">
+      <td class="p-3.5 whitespace-nowrap"><span class="bg-gray-100 text-gray-700 px-2 py-0.5 rounded-md text-[10px] font-bold">${escapeHTML(dish.category || 'General')}</span></td>
+      <td class="p-3.5 font-bold text-blue-600 whitespace-nowrap">Rs. ${price.toFixed(2)}</td>
+      <td class="p-3.5 font-semibold text-gray-600 whitespace-nowrap">Rs. ${cost.toFixed(2)}</td>
+      <td class="p-3.5 whitespace-nowrap"><span class="${marginCls} font-black">${margin}%</span></td>
+      <td class="p-3.5 whitespace-nowrap"><span class="bg-green-50 text-green-700 px-2 py-0.5 rounded-full text-[10px] font-bold">Active</span></td>
+      <td class="p-3.5 text-right space-x-2 whitespace-nowrap">
         <button onclick="openDishModal('edit', '${id}')" class="text-blue-600 hover:text-blue-800 cursor-pointer"><i class="fa-solid fa-pen"></i></button>
         <button onclick="deleteDish('${id}')" class="text-red-500 hover:text-red-700 cursor-pointer"><i class="fa-solid fa-trash"></i></button>
       </td>
@@ -447,6 +523,7 @@ export function renderMenuDishesTable() {
 }
 
 export async function deleteDish(id) {
+  if (window.requireManagerPinOrPermission && !(await window.requireManagerPinOrPermission("menu", "Dish / Recipe එක මකා දැමීම"))) return;
   if (confirm("මෙම Dish එක මකා දැමීමට අවශ්‍යද?")) {
     if (erpState.dishes) delete erpState.dishes[id];
     renderMenuDishesTable();
@@ -720,6 +797,7 @@ export async function togglePromoActive(promoId) {
 }
 
 export async function deletePromo(promoId) {
+  if (window.requireManagerPinOrPermission && !(await window.requireManagerPinOrPermission("menu", "Promotion එක මකා දැමීම"))) return;
   const p = erpState.promotions?.[promoId];
   if (!p) return;
   if (!confirm(`"${p.code} - ${p.name}" Promotion එක මකා දැමීමට අවශ්‍යද?`)) return;

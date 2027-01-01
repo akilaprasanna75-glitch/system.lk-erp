@@ -900,19 +900,44 @@ export function requestManagerVoidOverride(invoiceId) {
   setTimeout(() => pinIn?.focus(), 50);
 }
 
+let pendingGenericPinResolve = null;
+
+export function requestManagerPinApproval(reasonText = "මෙම ක්‍රියාව අනුමත කිරීමට Manager PIN එක ඇතුළත් කරන්න:") {
+  if (currentUserRole === "owner" || currentUserRole === "superAdmin" || currentUserRole === "superadmin") {
+    return Promise.resolve(true);
+  }
+  return new Promise((resolve) => {
+    pendingVoidInvoiceId = null;
+    pendingGenericPinResolve = resolve;
+    const desc = document.getElementById("managerOverrideDesc");
+    if (desc) desc.innerText = reasonText;
+    const pinIn = document.getElementById("managerOverridePinInput");
+    if (pinIn) pinIn.value = "";
+    document.getElementById("managerOverrideModal")?.classList.remove("hidden");
+    setTimeout(() => pinIn?.focus(), 50);
+  });
+}
+window.requestManagerPinApproval = requestManagerPinApproval;
+
 export function closeManagerOverrideModal() {
   document.getElementById("managerOverrideModal")?.classList.add("hidden");
   pendingVoidInvoiceId = null;
+  if (pendingGenericPinResolve) {
+    const r = pendingGenericPinResolve;
+    pendingGenericPinResolve = null;
+    r(false);
+  }
 }
 
 export async function submitManagerOverrideAction() {
   const enteredPin = document.getElementById("managerOverridePinInput")?.value.trim();
-  if (!enteredPin || !pendingVoidInvoiceId) return;
+  if (!enteredPin || (!pendingVoidInvoiceId && !pendingGenericPinResolve)) return;
   
   let matchedManager = null;
   for (const e of Object.values(erpState.employees || {})) {
     const role = (e.role || "").toLowerCase().trim();
-    const isManagerRole = role === "manager" || role === "owner" || role === "admin";
+    const sysRole = (e.systemRole || "").toLowerCase().trim();
+    const isManagerRole = ["manager", "owner", "admin"].includes(role) || ["manager", "owner", "admin"].includes(sysRole);
     if (isManagerRole) {
       const isMatch = await verifyPin(enteredPin, e.password);
       if (isMatch) {
@@ -932,6 +957,15 @@ export async function submitManagerOverrideAction() {
     return;
   }
   
+  if (pendingGenericPinResolve) {
+    const r = pendingGenericPinResolve;
+    pendingGenericPinResolve = null;
+    document.getElementById("managerOverrideModal")?.classList.add("hidden");
+    showLiveToast("✅ Authorized", `${matchedManager.name} විසින් අනුමත කරන ලදී.`, "success", "fa-shield-check");
+    r(true);
+    return;
+  }
+
   const idToVoid = pendingVoidInvoiceId;
   const authorizerName = matchedManager.name;
   closeManagerOverrideModal();
@@ -2176,12 +2210,12 @@ function renderZReportModalBreakdowns(data) {
   const oTypeContainer = document.getElementById("zModalOrderTypeSummary");
   if (oTypeContainer) {
     oTypeContainer.innerHTML = Object.entries(data.orderTypes).map(([type, d]) => `
-      <div class="bg-gray-50 p-2 rounded-xl border border-gray-200 flex justify-between items-center text-xs">
-        <div>
-          <span class="font-bold text-gray-800">${type}</span>
-          <span class="text-[10px] text-gray-400 block">${d.count} Orders</span>
+      <div class="bg-gray-50 p-2 rounded-xl border border-gray-200 flex items-center justify-between gap-2 text-xs">
+        <div class="min-w-0">
+          <span class="font-bold text-gray-800 block whitespace-nowrap">${type}</span>
+          <span class="text-[10px] text-gray-400 block whitespace-nowrap">${d.count} Orders</span>
         </div>
-        <span class="font-black text-blue-600">Rs. ${d.amount.toFixed(2)}</span>
+        <span class="font-black text-blue-600 font-mono whitespace-nowrap">Rs. ${d.amount.toFixed(2)}</span>
       </div>
     `).join("");
   }

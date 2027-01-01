@@ -612,6 +612,7 @@ export function loadMoreCustomersUI() {
 // 5. DELETE CUSTOMER RECORD (OFFLINE SAFE)
 // ==========================================================================
 export async function deleteCustomer(id) {
+  if (window.requireManagerPinOrPermission && !(await window.requireManagerPinOrPermission("customers", "Customer වාර්තාව මකා දැමීම"))) return;
   const cust = erpState.customers?.[id];
   if (!cust) return;
 

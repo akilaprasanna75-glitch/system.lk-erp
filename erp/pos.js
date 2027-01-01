@@ -70,17 +70,20 @@ export function updateCheckoutButtonsVisibility() {
   }
   
   const floatBtn = document.getElementById("btnOpenShiftFloat");
-const isWaiterRestricted = (currentUserRole === "waiter") || isTableOrderMode;
-if (isWaiterRestricted) {
-  if (wrapper) wrapper.classList.add("hidden");
-  if (floatBtn) floatBtn.classList.add("hidden");
-  if (noticeEl) noticeEl.classList.remove("hidden");
-  return;
-}
+  const discRowWrap = document.getElementById("posDiscountRowWrapper");
+  const isWaiterRestricted = (currentUserRole === "waiter") || isTableOrderMode;
+  if (isWaiterRestricted) {
+    if (wrapper) wrapper.classList.add("hidden");
+    if (floatBtn) floatBtn.classList.add("hidden");
+    if (discRowWrap && currentUserRole === "waiter") discRowWrap.classList.add("hidden");
+    if (noticeEl) noticeEl.classList.remove("hidden");
+    return;
+  }
 
-if (wrapper) wrapper.classList.remove("hidden");
-if (floatBtn) floatBtn.classList.remove("hidden");
-if (noticeEl) noticeEl.classList.add("hidden");
+  if (wrapper) wrapper.classList.remove("hidden");
+  if (floatBtn) floatBtn.classList.remove("hidden");
+  if (discRowWrap) discRowWrap.classList.remove("hidden");
+  if (noticeEl) noticeEl.classList.add("hidden");
   
   const isTwoStep = (erpState.settings?.billSettleMode === "two_step");
   if (isTwoStep) {
@@ -1880,10 +1883,15 @@ export function recalculateCartTotalsUI() {
   const redeemIn = document.getElementById("cartLoyaltyRedeemInput");
   const loyaltyEnabled = erpState.settings?.loyaltyEnabled !== false;
   
-  // If Guest Bill is locked, strictly read locked discount/loyalty from currentBill (never mutate!)
-  let discVal = currentBill.guestBillPrinted ?
-    (parseFloat(currentBill.discountVal || 0) || 0) :
-    (parseFloat(discIn ? discIn.value : (currentBill.discountVal || 0)) || 0);
+  // Waiters are strictly disallowed from applying discounts
+  let discVal = currentUserRole === "waiter"
+    ? 0
+    : (currentBill.guestBillPrinted
+      ? (parseFloat(currentBill.discountVal || 0) || 0)
+      : (parseFloat(discIn ? discIn.value : (currentBill.discountVal || 0)) || 0));
+  if (currentUserRole === "waiter" && discIn && discIn.value !== "") {
+    discIn.value = "";
+  }
   const oType = currentBill.guestBillPrinted ?
     (currentBill.orderType || "Dine-in") :
     (document.getElementById("orderType")?.value || currentBill.orderType || "Dine-in");
@@ -1938,6 +1946,13 @@ export function recalculateCartTotalsUI() {
   if (subEl) subEl.innerText = `Rs. ${subtotal.toFixed(2)}`;
   if (totEl) totEl.innerText = `Rs. ${netTotal.toFixed(2)}`;
   if (discDisp) discDisp.innerText = `-Rs. ${discountAmount.toFixed(2)}`;
+
+  // Sync mobile sticky bottom cart bar (live item count & net total)
+  const mobCountEl = document.getElementById("mobileCartItemCount");
+  const mobTotalEl = document.getElementById("mobileCartNetTotal");
+  const totalQty = (currentBill.cart || []).reduce((acc, it) => acc + (parseFloat(it?.qty) || 1), 0);
+  if (mobCountEl) mobCountEl.innerText = `${totalQty} Item${totalQty === 1 ? "" : "s"}`;
+  if (mobTotalEl) mobTotalEl.innerText = `Rs. ${netTotal.toFixed(2)}`;
 
   if (discountAmount > 0 && discRow) {
     discRow.classList.remove("hidden");
@@ -2936,10 +2951,27 @@ export async function processOrder(sendWhatsApp = false, options = {}) {
   const { subtotal, discountAmount, loyaltyDiscount, actualPointsConsumed, pointRupeeValue, scAmount, vatAmount, cslAmount, netTotal } = calculateOrderTotals(
     cartList,
     currentDiscountType,
-    discVal,
+    currentUserRole === "waiter" ? 0 : discVal,
     oType,
     loyaltyRedeemed
   );
+
+  // Manager Authorization PIN Gate for large discounts applied by Cashier / Shift Supervisor
+  const maxDiscPct = Number.isFinite(parseFloat(erpState.settings?.maxCashierDiscountPercent)) ? parseFloat(erpState.settings.maxCashierDiscountPercent) : 10;
+  const maxDiscAmt = Number.isFinite(parseFloat(erpState.settings?.maxCashierDiscountAmount)) ? parseFloat(erpState.settings.maxCashierDiscountAmount) : 500;
+  const discPctOfSub = subtotal > 0 ? (discountAmount / subtotal) * 100 : 0;
+  const isPrivilegedRole = ["owner", "superAdmin", "superadmin", "manager"].includes(currentUserRole);
+  if (!isPrivilegedRole && discountAmount > 0 && (discPctOfSub > maxDiscPct || discountAmount > maxDiscAmt)) {
+    if (window.requestManagerPinApproval) {
+      const approved = await window.requestManagerPinApproval(
+        `විශාල Discount එකක් (Rs. ${discountAmount.toFixed(2)} / ${discPctOfSub.toFixed(1)}%) අනුමත කිරීමට Manager PIN එක ඇතුළත් කරන්න:`
+      );
+      if (!approved) {
+        showLiveToast("🚫 Discount Denied", "Manager අනුමැතිය නොමැතිව මෙම Discount එක යෙදිය නොහැක.", "warning", "fa-shield-halved");
+        return;
+      }
+    }
+  }
 
   const payMethod = currentBill.selectedPayMethod || "cash";
   let payDetails = { method: payMethod };

@@ -87,6 +87,7 @@ jobs:
         run: |
           mkdir -p mobile-build/www
           cp erp/index.html erp/customer-display.html mobile-build/www/
+          cp erp/manifest.json erp/sw.js mobile-build/www/ 2>/dev/null || true
           cp erp/*.js mobile-build/www/
           rm -f mobile-build/www/main.js mobile-build/www/preload.js mobile-build/www/offline-vault.js mobile-build/www/vendor-entry.js
           cp -r erp/vendor mobile-build/www/vendor

@@ -658,6 +658,9 @@ try {
       if (erpState.rawItems[it.rawId]) {
         erpState.rawItems[it.rawId].stock = parseFloat(((parseFloat(erpState.rawItems[it.rawId].stock || 0)) + it.qty).toFixed(3));
         erpState.rawItems[it.rawId].cost = it.cost;
+        if (window.recalculateDishesUsingRawItem) {
+          await window.recalculateDishesUsingRawItem(it.rawId);
+        }
       }
     }
   }

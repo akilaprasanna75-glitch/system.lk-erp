@@ -1866,6 +1866,7 @@ window.submitCounterUnlock = async function() {
 // ==========================================================================
 const ROLE_PRESET_PERMISSIONS = {
   cashier: { pos: true, tables: true, kitchen: true, menu: false, inventory: false, suppliersGrn: false, customers: true, pettyCash: true, dayEnd: true, shiftHandover: true, faceScan: true, employees: false, reports: false, settings: false },
+  shift_supervisor: { pos: true, tables: true, kitchen: true, menu: false, inventory: false, suppliersGrn: false, customers: true, pettyCash: true, dayEnd: true, shiftHandover: true, faceScan: true, employees: false, reports: false, settings: false },
   cook: { pos: false, tables: false, kitchen: true, menu: false, inventory: false, suppliersGrn: false, customers: false, pettyCash: false, dayEnd: false, shiftHandover: false, faceScan: true, employees: false, reports: false, settings: false },
   waiter: { pos: true, tables: true, kitchen: false, menu: false, inventory: false, suppliersGrn: false, customers: false, pettyCash: false, dayEnd: false, shiftHandover: false, faceScan: true, employees: false, reports: false, settings: false },
   manager: { pos: true, tables: true, kitchen: true, menu: true, inventory: true, suppliersGrn: true, customers: true, pettyCash: true, dayEnd: true, shiftHandover: true, faceScan: true, employees: false, reports: true, settings: false }
@@ -1877,6 +1878,8 @@ export function hasModulePermission(modKey) {
   if (currentUserRole === "owner" || currentUserRole === "superAdmin" || currentUserRole === "superadmin") {
     return true;
   }
+  // Live Owner Dashboard is Owner-only
+  if (modKey === "ownerDashboard") return false;
   if (currentStaffPermissions && typeof currentStaffPermissions === "object") {
     return currentStaffPermissions[modKey] === true;
   }
@@ -1886,11 +1889,29 @@ export function hasModulePermission(modKey) {
 }
 window.hasModulePermission = hasModulePermission;
 
+export async function requireManagerPinOrPermission(modKey, actionLabel = "මෙම ක්‍රියාව") {
+  if (currentUserRole === "owner" || currentUserRole === "superAdmin" || currentUserRole === "superadmin") {
+    return true;
+  }
+  if (currentUserRole === "manager" && hasModulePermission(modKey)) {
+    return true;
+  }
+  if (window.requestManagerPinApproval) {
+    return await window.requestManagerPinApproval(`${actionLabel} සඳහා Manager PIN එක ඇතුළත් කරන්න:`);
+  }
+  showLiveToast("🚫 Access Denied", `${actionLabel} සඳහා Owner / Manager අවසරය අවශ්‍යයි.`, "warning", "fa-shield-halved");
+  return false;
+}
+window.requireManagerPinOrPermission = requireManagerPinOrPermission;
+
 export function applyRoleBasedUI(role = "owner", permissions = null) {
   setCurrentUserRole(role);
   const roleBadge = document.getElementById("sideUserRole");
+  const ownerDashNav = document.getElementById("nav-ownerDashboard");
+  const dangerZoneEl = document.getElementById("ownerDangerZoneCard");
   
   const navMap = {
+    ownerDashboard: ownerDashNav,
     pos: document.getElementById("nav-pos"),
     tables: document.getElementById("nav-tables"),
     kitchen: document.getElementById("nav-kitchen"),
@@ -1914,9 +1935,19 @@ export function applyRoleBasedUI(role = "owner", permissions = null) {
     Object.entries(navMap).forEach(([fKey, el]) => {
       if (feats[fKey] === false && el) el.classList.add("hidden");
     });
+    if (dangerZoneEl) dangerZoneEl.classList.remove("hidden");
     if (roleBadge) roleBadge.innerText = "Owner Admin";
+    if (POS && POS.updateCheckoutButtonsVisibility) POS.updateCheckoutButtonsVisibility();
+    // Auto-route Owner to Mobile Live Dashboard ONLY on Web / Mobile viewports (< 768px or non-Electron)
+    const isDesktopElectron = !!(window.electronAPI && window.innerWidth >= 768);
+    if (!isDesktopElectron && document.getElementById("viewOwnerDashboard")) {
+      switchView("ownerDashboard");
+    }
     return;
   }
+
+  if (dangerZoneEl) dangerZoneEl.classList.add("hidden");
+  if (ownerDashNav) ownerDashNav.classList.add("hidden");
   
   // Normalize permissions for BOTH custom and preset roles (prevents console/direct bypass)
   if (permissions && typeof permissions === "object" && Object.keys(permissions).length > 0) {
@@ -1924,13 +1955,18 @@ export function applyRoleBasedUI(role = "owner", permissions = null) {
   } else {
     currentStaffPermissions = { ...(ROLE_PRESET_PERMISSIONS[role] || ROLE_PRESET_PERMISSIONS.cashier) };
   }
+  // Explicitly preserve Waiter Order-Taking Rule: BOTH tables + pos allowed (checkout/discounts locked in POS)
+  if (role === "waiter") {
+    currentStaffPermissions.tables = true;
+    currentStaffPermissions.pos = true;
+  }
   
   let firstAllowedView = null;
   const modalOnlyKeys = ["shiftHandover", "dayEnd"];
   const feats = erpState.subscription?.features || {};
   
   Object.entries(navMap).forEach(([modKey, btn]) => {
-    const isAllowed = currentStaffPermissions[modKey] === true && feats[modKey] !== false;
+    const isAllowed = modKey !== "ownerDashboard" && currentStaffPermissions[modKey] === true && feats[modKey] !== false;
     if (btn) {
       if (isAllowed) {
         btn.classList.remove("hidden");
@@ -1943,10 +1979,11 @@ export function applyRoleBasedUI(role = "owner", permissions = null) {
     }
   });
   
-  const roleLabels = { cashier: "Cashier", cook: "Kitchen Cook", waiter: "Waiter", manager: "Manager" };
+  const roleLabels = { cashier: "Cashier", shift_supervisor: "Shift Supervisor", cook: "Kitchen Cook", waiter: "Waiter", manager: "Manager" };
   if (roleBadge) roleBadge.innerText = roleLabels[role] || (role ? role.toUpperCase() : "STAFF");
+  if (POS && POS.updateCheckoutButtonsVisibility) POS.updateCheckoutButtonsVisibility();
   
-  if (role === "waiter" && firstAllowedView === "pos" && currentStaffPermissions.tables) {
+  if (role === "waiter" && currentStaffPermissions.tables) {
     switchView("tables");
   } else if (firstAllowedView) {
     switchView(firstAllowedView);
@@ -2537,6 +2574,7 @@ const recentInvoicesQuery = query(ref(dbInstance, `${basePath}/invoices`), limit
         Reports.renderServiceChargeReport();
       } else {
         Reports.renderInvoiceReportsList();
+        if (typeof renderOwnerMobileDashboard === "function") renderOwnerMobileDashboard();
       }
     }
   });
@@ -2573,6 +2611,7 @@ const unsubPetty = onValue(ref(dbInstance, `${basePath}/pettyCash`), (snapshot) 
   if (Reports.activeReportTabName === "pnl") {
     Reports.renderPnLStatement();
   }
+  if (typeof renderOwnerMobileDashboard === "function") renderOwnerMobileDashboard();
 });
 activeFirebaseUnsubscribers.push(unsubPetty);
 
@@ -2769,6 +2808,7 @@ const unsubActiveBills = onValue(ref(dbInstance, `${basePath}/activeBills`), (sn
     lastRenderedActiveBillSig = newSig;
     POS.syncActiveBillToFormUI();
   }
+  if (typeof renderOwnerMobileDashboard === "function") renderOwnerMobileDashboard();
 });
 activeFirebaseUnsubscribers.push(unsubActiveBills);
 
@@ -2868,7 +2908,7 @@ window.toggleCustomerDisplayWindow = async function() {
 };
 
 // NAVIGATION & VIEW SWITCHER
-const availableViews = ["pos", "tables", "kitchen", "menu", "inventory", "suppliersGrn", "customers", "pettyCash", "faceScan", "employees", "reports", "settings"];
+const availableViews = ["ownerDashboard", "pos", "tables", "kitchen", "menu", "inventory", "suppliersGrn", "customers", "pettyCash", "faceScan", "employees", "reports", "settings"];
 
 export function switchView(viewName) {
   const feats = erpState.subscription?.features || {};
@@ -2877,13 +2917,14 @@ export function switchView(viewName) {
     viewName = "pos";
   }
 
-  // Staff Permissions Guard
-  if (currentUserRole !== "owner" && currentStaffPermissions && typeof currentStaffPermissions === "object") {
-    if (currentStaffPermissions[viewName] === false) {
-      showLiveToast("🚫 Access Denied", "මෙම අංශයට පිවිසීමට ඔබට Owner විසින් අවසර ලබා දී නොමැත.", "warning", "fa-lock");
-      return;
-    }
+  // Fail-closed Staff Permissions Guard (waiter explicitly keeps tables + pos in Order-Taking Mode)
+  if (!["owner", "superAdmin", "superadmin"].includes(currentUserRole) && !hasModulePermission(viewName)) {
+    showLiveToast("🚫 Access Denied", "මෙම අංශයට පිවිසීමට ඔබට Owner විසින් අවසර ලබා දී නොමැත.", "warning", "fa-lock");
+    return;
   }
+
+  // Auto-close mobile cart drawer when switching views
+  if (typeof toggleMobilePosCartDrawer === "function") toggleMobilePosCartDrawer(false);
 
   availableViews.forEach(v => {
     const el = document.getElementById("view" + v.charAt(0).toUpperCase() + v.slice(1));
@@ -2906,6 +2947,7 @@ export function switchView(viewName) {
 
   const titleElem = document.getElementById("viewTitle");
   const headers = {
+    ownerDashboard: `<i class="fa-solid fa-gauge-high text-indigo-600"></i> Owner Live Dashboard`,
     pos: `<i class="fa-solid fa-cash-register text-blue-600"></i> POS & Billing Engine`,
     tables: `<i class="fa-solid fa-chair text-blue-600"></i> Tables & Layout`,
     kitchen: `<i class="fa-solid fa-fire text-yellow-500"></i> Kitchen Display System (KDS)`,
@@ -2925,6 +2967,10 @@ export function switchView(viewName) {
     Payroll.startKioskCameraStream();
   } else {
     Payroll.stopKioskCameraStream();
+  }
+
+  if (viewName === "ownerDashboard") {
+    renderOwnerMobileDashboard();
   }
 
   if (viewName === "tables") {
@@ -3335,7 +3381,7 @@ if (targetTableNo) {
 }
 
 // 🚀 MOBILE APK GITHUB UPDATE DETECTOR
-const CURRENT_MOBILE_VERSION = "1.0.22";
+const CURRENT_MOBILE_VERSION = "1.0.23";
 const GITHUB_REPO_PATH = "akilaprasanna75-glitch/system.lk-erp";
 
 async function checkForMobileAppUpdates() {
@@ -3620,3 +3666,221 @@ window.executeItemSplitToNewBill = POS.executeItemSplitToNewBill;
 window.openShiftFloatModal = POS.openShiftFloatModal;
 window.closeShiftFloatModal = POS.closeShiftFloatModal;
 window.handleShiftFloatSubmit = POS.handleShiftFloatSubmit;
+
+// ==========================================================================
+// 📊 LIVE REMOTE OWNER MOBILE DASHBOARD (REALTIME FROM FIREBASE RTDB)
+// ==========================================================================
+export function renderOwnerMobileDashboard() {
+  const dash = document.getElementById("viewOwnerDashboard");
+  if (!dash || dash.classList.contains("hidden")) return;
+
+  const todayStr = getLocalDateString();
+  const allInvoices = Object.values(erpState.invoices || {});
+  const todayInvoices = allInvoices.filter(inv => {
+    if (!inv || inv.status === "Voided") return false;
+    const invDate = inv.date || (inv.createdAt ? getLocalDateString(new Date(inv.createdAt)) : "");
+    return invDate === todayStr;
+  });
+
+  let revenue = 0;
+  let foodCostTotal = 0;
+  let cashTotal = 0;
+  let cardTotal = 0;
+  let transferTotal = 0;
+  let creditTotal = 0;
+
+  for (const inv of todayInvoices) {
+    const net = parseFloat(inv.netTotal) || 0;
+    revenue += net;
+    const m = (inv.payment?.method || "cash").toLowerCase();
+    if (m === "cash") cashTotal += net;
+    else if (m === "card") cardTotal += net;
+    else if (m === "transfer") transferTotal += net;
+    else if (m === "credit") creditTotal += net;
+
+    for (const item of (inv.items || [])) {
+      const qty = parseFloat(item.qty) || 1;
+      const dishObj = item.dishId ? erpState.dishes?.[item.dishId] : null;
+      const unitCost = dishObj && window.computeLiveDishCost
+        ? window.computeLiveDishCost(dishObj)
+        : (parseFloat(item.foodCost || dishObj?.foodCost) || 0);
+      foodCostTotal += unitCost * qty;
+    }
+  }
+
+  let todayExpenses = 0;
+  for (const pc of Object.values(erpState.pettyCash || {})) {
+    if (!pc) continue;
+    const dStr = pc.date || (pc.timestamp ? getLocalDateString(new Date(pc.timestamp)) : "");
+    if (dStr === todayStr && (pc.type === "expense" || pc.type === "out")) {
+      todayExpenses += parseFloat(pc.amount) || 0;
+    }
+  }
+
+  const netProfit = revenue - foodCostTotal - todayExpenses;
+  const activeOrdersCount = Object.values(erpState.activeBills || {}).filter(b => b && Array.isArray(b.cart) && b.cart.length > 0).length;
+  const completedCount = todayInvoices.length;
+  const marginPct = revenue > 0 ? ((netProfit / revenue) * 100).toFixed(1) : "0.0";
+
+  const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = val; };
+  setTxt("ownerDashHotelName", currentTenantInfo?.hotelName || erpState.profile?.hotelName || "Restaurant ERP");
+  setTxt("ownerDashDate", new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" }));
+  setTxt("ownerDashSalesToday", `Rs. ${revenue.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  setTxt("ownerDashRevenue", `Rs. ${revenue.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  setTxt("ownerDashFoodCost", `Rs. ${foodCostTotal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  setTxt("ownerDashExpenses", `Rs. ${todayExpenses.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  setTxt("ownerDashNetProfit", `Rs. ${netProfit.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  setTxt("ownerDashMarginPct", `${marginPct}% Margin`);
+  setTxt("ownerDashActiveOrders", String(activeOrdersCount));
+  setTxt("ownerDashCompletedOrders", String(completedCount));
+  setTxt("ownerDashPayCash", `Rs. ${cashTotal.toFixed(0)}`);
+  setTxt("ownerDashPayCard", `Rs. ${cardTotal.toFixed(0)}`);
+  setTxt("ownerDashPayTransfer", `Rs. ${transferTotal.toFixed(0)}`);
+  setTxt("ownerDashPayCredit", `Rs. ${creditTotal.toFixed(0)}`);
+
+  const profitEl = document.getElementById("ownerDashNetProfit");
+  if (profitEl) {
+    profitEl.classList.toggle("text-red-600", netProfit < 0);
+    profitEl.classList.toggle("text-emerald-700", netProfit >= 0);
+  }
+}
+window.renderOwnerMobileDashboard = renderOwnerMobileDashboard;
+
+window.openOwnerQuickReport = function(tabName = "invoices") {
+  switchView("reports");
+  setTimeout(() => {
+    if (Reports && Reports.switchReportTab) Reports.switchReportTab(tabName);
+  }, 80);
+};
+
+// 📱 MOBILE POS SLIDE-UP CART DRAWER TOGGLE (< 768px ONLY)
+export function toggleMobilePosCartDrawer(open = null) {
+  const panel = document.getElementById("posCartPanel");
+  const backdrop = document.getElementById("mobileCartBackdrop");
+  if (!panel) return;
+  const shouldOpen = open === null ? !panel.classList.contains("mobile-cart-open") : !!open;
+  if (shouldOpen) {
+    panel.classList.add("mobile-cart-open");
+    if (backdrop) backdrop.classList.remove("hidden");
+  } else {
+    panel.classList.remove("mobile-cart-open");
+    if (backdrop) backdrop.classList.add("hidden");
+  }
+}
+window.toggleMobilePosCartDrawer = toggleMobilePosCartDrawer;
+
+// 🚨 OWNER-ONLY PRE-LAUNCH TEST-DATA RESET (PIN + "RESET" + MANDATORY AUTO BACKUP)
+export async function handleResetTestTransactions() {
+  if (!["owner", "superAdmin", "superadmin"].includes(currentUserRole)) {
+    showLiveToast("🚫 Owner Only", "මෙම Danger Zone Reset එක Owner ට පමණක් සීමා වේ.", "warning", "fa-shield-halved");
+    return;
+  }
+  if (!currentTenant || !dbRef) {
+    showLiveToast("⚠️ Cloud Required", "Reset කිරීමට Internet සම්බන්ධ කර Login වී සිටින්න.", "warning", "fa-wifi");
+    return;
+  }
+
+  // (a) Verify Owner PIN using inline input (Electron-safe — avoids window.prompt())
+  const pinEl = document.getElementById("resetOwnerPinInput");
+  const confirmEl = document.getElementById("resetConfirmTextInput");
+  const pinInput = (pinEl?.value || "").trim();
+  const typed = (confirmEl?.value || "").trim();
+
+  if (!pinInput) {
+    showLiveToast("🔐 Owner PIN Required", "කරුණාකර Owner / Admin PIN එක ඇතුළත් කරන්න.", "warning", "fa-shield-halved");
+    pinEl?.focus();
+    return;
+  }
+
+  let ownerPinMatched = false;
+  const ownerEmps = Object.values(erpState.employees || {}).filter(e =>
+    ["owner", "admin"].includes((e.role || "").toLowerCase().trim()) ||
+    ["owner", "admin"].includes((e.systemRole || "").toLowerCase().trim())
+  );
+  for (const e of ownerEmps) {
+    if (await verifyPin(pinInput, e.password)) {
+      ownerPinMatched = true;
+      break;
+    }
+  }
+  if (ownerEmps.length > 0 && !ownerPinMatched) {
+    showLiveToast("🚫 Wrong PIN", "ඇතුළත් කළ Owner PIN එක වැරදියි!", "warning", "fa-shield-halved");
+    if (pinEl) pinEl.value = "";
+    pinEl?.focus();
+    return;
+  }
+
+  // (b) Exact typed confirmation "RESET"
+  if (typed !== "RESET") {
+    showLiveToast("⚠️ Confirmation Required", 'තහවුරු කිරීමට "RESET" ලෙස නිවැරදිව type කරන්න.', "warning", "fa-triangle-exclamation");
+    confirmEl?.focus();
+    return;
+  }
+
+  try {
+    // (c) Mandatory Full JSON Backup BEFORE wiping any transactional node
+    showLiveToast("💾 Auto Backup Running", "Reset කිරීමට පෙර සම්පූර්ණ Backup එකක් Download වේ...", "info", "fa-cloud-arrow-down");
+    await downloadFullDatabaseBackup();
+
+    const clearNodes = {
+      invoices: null,
+      activeBills: null,
+      kitchenOrders: null,
+      pettyCash: null,
+      dayEndReports: null,
+      dailySummaries: null,
+      customerCredits: null,
+      storeIssues: null,
+      wastageLogs: null,
+      shiftHandovers: null
+    };
+
+    await withCloudTimeout(update(ref(dbInstance, `tenants/${currentTenant}`), clearNodes), 25000);
+
+    erpState.invoices = {};
+    erpState.activeBills = {};
+    erpState.kitchenOrders = {};
+    erpState.pettyCash = {};
+    erpState.dayEndReports = {};
+    erpState.dailySummaries = {};
+    erpState.customerCredits = {};
+    erpState.storeIssues = {};
+    erpState.wastageLogs = {};
+    erpState.shiftHandovers = {};
+
+    const activeOfflineDB = sharedOfflineDB || localDB;
+    if (activeOfflineDB) {
+      try { await activeOfflineDB.offlineInvoices.clear(); } catch (e) {}
+      try { await activeOfflineDB.offlinePettyCash.clear(); } catch (e) {}
+      try { await activeOfflineDB.offlineAttendance.clear(); } catch (e) {}
+    }
+
+    showLiveToast("✅ Clean Reset Completed", "සියලුම Test Transactions ඉවත් කර Live deployment සඳහා සූදානම් කරන ලදී.", "success", "fa-broom");
+    setTimeout(() => window.location.reload(), 1600);
+  } catch (err) {
+    showLiveToast("⚠️ Reset Error", "Reset දෝෂයකි: " + err.message, "warning", "fa-triangle-exclamation");
+  }
+}
+window.handleResetTestTransactions = handleResetTestTransactions;
+
+// Hide Electron-only header controls on Web / Mobile browsers & register network-only PWA SW
+function applyElectronControlVisibility() {
+  if (!window.electronAPI) {
+    document.querySelectorAll(".electron-only-ctrl").forEach(el => el.classList.add("hidden"));
+  }
+}
+applyElectronControlVisibility();
+document.addEventListener("DOMContentLoaded", applyElectronControlVisibility);
+
+if (!window.electronAPI && "serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+
+window.addEventListener("resize", () => {
+  if (window.innerWidth >= 768) {
+    const panel = document.getElementById("posCartPanel");
+    const backdrop = document.getElementById("mobileCartBackdrop");
+    if (panel) panel.classList.remove("mobile-cart-open");
+    if (backdrop) backdrop.classList.add("hidden");
+  }
+});

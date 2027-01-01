@@ -138,6 +138,7 @@ export function renderRawCategoryListUI() {
 }
 
 export async function deleteRawCategory(id) {
+  if (window.requireManagerPinOrPermission && !(await window.requireManagerPinOrPermission("inventory", "Material Category මකා දැමීම"))) return;
   if (confirm("මෙම Material Category එක මකා දැමීමට අවශ්‍යද?")) {
     if (erpState.rawCategories) delete erpState.rawCategories[id];
     renderRawCategoryListUI();
@@ -206,12 +207,14 @@ export async function handleRawItemSubmit(e) {
   const existingItem = rawId ? erpState.rawItems[rawId] : null;
   const reorder = (existingItem && existingItem.reorderLevel !== undefined) ? existingItem.reorderLevel : 3.0;
 
+  const parsedCost = parseFloat(document.getElementById("rawCostInput")?.value);
+  const parsedStock = parseFloat(document.getElementById("rawStockInput")?.value);
   const rawData = {
     name: nameIn?.value.trim() || "",
     category: document.getElementById("rawCategorySelect")?.value || "",
     unit: document.getElementById("rawUnitSelect")?.value || "kg",
-    cost: parseFloat(document.getElementById("rawCostInput")?.value || 0),
-    stock: parseFloat(document.getElementById("rawStockInput")?.value || 0),
+    cost: Number.isFinite(parsedCost) && parsedCost >= 0 ? parsedCost : 0,
+    stock: Number.isFinite(parsedStock) && parsedStock >= 0 ? parsedStock : 0,
     reorderLevel: reorder
   };
 
@@ -226,6 +229,9 @@ export async function handleRawItemSubmit(e) {
       await updateFn(dbRef(`tenants/${currentTenant}/rawItems/${rawId}`), rawData);
       if (erpState.rawItems && erpState.rawItems[rawId]) {
         Object.assign(erpState.rawItems[rawId], rawData);
+      }
+      if (window.recalculateDishesUsingRawItem) {
+        await window.recalculateDishesUsingRawItem(rawId);
       }
       showLiveToast("📦 Product Updated", `${rawData.name} සාර්ථකව යාවත්කාලීන විය.`, "success", "fa-boxes-stacked");
     } else if (pushFn) {
@@ -350,6 +356,7 @@ export function renderRawStockTable() {
 
 // 🛡️ REPAIRED (BUG #10 FIXED): Delete raw items with local state cleanup
 export async function deleteRawItem(id) {
+  if (window.requireManagerPinOrPermission && !(await window.requireManagerPinOrPermission("inventory", "Raw Material එක මකා දැමීම"))) return;
   if (confirm("මෙම Material Product එක මකා දැමීමට අවශ්‍යද?")) {
     if (erpState.rawItems) delete erpState.rawItems[id];
     renderRawStockTable();
@@ -932,6 +939,7 @@ export function renderWastageHistoryTable() {
 
 // 🛡️ REVERT WASTAGE: RESTOCKS RAW MATERIALS ATOMICALLY & REMOVES LOG
 export async function deleteWastageLog(id) {
+  if (window.requireManagerPinOrPermission && !(await window.requireManagerPinOrPermission("inventory", "Wastage Log එක ඉවත් කිරීම"))) return;
   const wLog = erpState.wastageLogs?.[id];
   if (!wLog) return;
 
