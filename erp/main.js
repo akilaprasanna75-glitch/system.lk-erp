@@ -426,38 +426,135 @@ function createWindow() {
   
   mainWindow.once('ready-to-show', () => {
     if (app.isPackaged) {
-      try {
-        autoUpdater.autoDownload = true;
-        autoUpdater.autoInstallOnAppQuit = true;
-        autoUpdater.checkForUpdatesAndNotify().catch((err) => {
-          console.log("Update check info:", err.message);
-        });
-      } catch (e) {}
+      setupAndRunAutoUpdater();
     }
   });
 }
 
-autoUpdater.on('error', (err) => {
-  console.log("AutoUpdater error:", err ? err.message : "unknown");
-});
+let autoUpdaterConfigured = false;
+let autoUpdateInterval = null;
 
-autoUpdater.on('update-downloaded', (info) => {
-  if (!mainWindow) return;
-  dialog.showMessageBox(mainWindow, {
-    type: 'info',
-    title: '🎉 Update Ready!',
-    message: `පද්ධතියේ නව Version (${info.version}) එක සාර්ථකව Download විය.`,
-    detail: 'නව වෙනස්කම් සහිතව App එක දැන්ම Restart කිරීමට කැමතිද?',
-    buttons: ['දැන්ම Restart කරන්න', 'පසුව (Later)'],
-    defaultId: 0,
-    cancelId: 1
-  }).then((result) => {
-    if (result.response === 0) {
-      autoUpdater.quitAndInstall();
-    } else {
-      restoreWindowNativeFocus();
+function sendUpdateStatus(payload) {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+      mainWindow.webContents.send('app-update-status', {
+        currentVersion: app.getVersion(),
+        ...payload
+      });
     }
+  } catch (e) {}
+}
+
+function configureAutoUpdater() {
+  if (autoUpdaterConfigured) return;
+  autoUpdaterConfigured = true;
+  try {
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.allowDowngrade = false;
+    autoUpdater.setFeedURL({
+      provider: 'github',
+      owner: 'akilaprasanna75-glitch',
+      repo: 'system.lk-erp',
+      releaseType: 'release'
+    });
+  } catch (err) {
+    console.log("AutoUpdater config warning:", err ? err.message : "unknown");
+  }
+
+  autoUpdater.on('checking-for-update', () => {
+    sendUpdateStatus({ status: 'checking', message: 'නව Update එකක් තිබේදැයි පරීක්ෂා කරමින්...' });
   });
+
+  autoUpdater.on('update-available', (info) => {
+    sendUpdateStatus({
+      status: 'available',
+      version: info?.version || '',
+      message: `නව Version (${info?.version || ''}) හමුවිය! Download වෙමින් පවතී...`
+    });
+  });
+
+  autoUpdater.on('update-not-available', (info) => {
+    sendUpdateStatus({
+      status: 'not-available',
+      version: info?.version || app.getVersion(),
+      message: `ඔබ භාවිතා කරන්නේ නවතම Version එකයි (v${app.getVersion()}).`
+    });
+  });
+
+  autoUpdater.on('download-progress', (progressObj) => {
+    const pct = Math.round(progressObj?.percent || 0);
+    sendUpdateStatus({
+      status: 'downloading',
+      percent: pct,
+      message: `Update Download වෙමින් පවතී... ${pct}%`
+    });
+  });
+
+  autoUpdater.on('error', (err) => {
+    const msg = err ? (err.message || String(err)) : 'Unknown error';
+    console.log("AutoUpdater error:", msg);
+    sendUpdateStatus({ status: 'error', message: msg });
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    sendUpdateStatus({
+      status: 'downloaded',
+      version: info?.version || '',
+      message: `Version ${info?.version || ''} Download අවසන්! Restart කිරීමට සූදානම්.`
+    });
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    dialog.showMessageBox(mainWindow, {
+      type: 'info',
+      title: '🎉 Update Ready!',
+      message: `පද්ධතියේ නව Version (${info.version}) එක සාර්ථකව Download විය.`,
+      detail: 'නව වෙනස්කම් සහිතව App එක දැන්ම Restart කිරීමට කැමතිද?',
+      buttons: ['දැන්ම Restart කරන්න', 'පසුව (Later)'],
+      defaultId: 0,
+      cancelId: 1
+    }).then((result) => {
+      if (result.response === 0) {
+        autoUpdater.quitAndInstall(false, true);
+      } else {
+        restoreWindowNativeFocus();
+      }
+    });
+  });
+}
+
+function setupAndRunAutoUpdater() {
+  configureAutoUpdater();
+  setTimeout(() => {
+    autoUpdater.checkForUpdates().catch((err) => {
+      console.log("Update check info:", err?.message || err);
+    });
+  }, 4000);
+  if (!autoUpdateInterval) {
+    autoUpdateInterval = setInterval(() => {
+      autoUpdater.checkForUpdates().catch(() => {});
+    }, 2 * 60 * 60 * 1000);
+  }
+}
+
+ipcMain.handle('get-app-version', async () => app.getVersion());
+
+ipcMain.handle('check-for-updates', async () => {
+  if (!app.isPackaged) {
+    return { success: false, status: 'dev', currentVersion: app.getVersion(), message: 'Dev mode — packaged .exe එකේදී පමණක් auto-update ක්‍රියාත්මක වේ.' };
+  }
+  try {
+    configureAutoUpdater();
+    const res = await autoUpdater.checkForUpdates();
+    return {
+      success: true,
+      currentVersion: app.getVersion(),
+      latestVersion: res?.updateInfo?.version || app.getVersion()
+    };
+  } catch (err) {
+    const msg = err ? (err.message || String(err)) : 'Update check failed';
+    sendUpdateStatus({ status: 'error', message: msg });
+    return { success: false, status: 'error', currentVersion: app.getVersion(), message: msg };
+  }
 });
 
 // 📄 DIRECT PDF GENERATION & SAVE IPC ENGINE (WITH AUTO FOCUS RESTORE)

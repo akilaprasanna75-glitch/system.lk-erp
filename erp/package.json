@@ -1,6 +1,6 @@
 {
   "name": "restaurant-erp-pos",
-  "version": "1.0.23",
+  "version": "1.0.24",
   "description": "Professional Restaurant ERP & POS System",
   "main": "main.js",
   "author": "Restaurant ERP Enterprise",
@@ -29,11 +29,13 @@
       {
         "provider": "github",
         "owner": "akilaprasanna75-glitch",
-        "repo": "system.lk-erp"
+        "repo": "system.lk-erp",
+        "releaseType": "release"
       }
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "artifactName": "Restaurant-ERP-POS-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -42,7 +44,8 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Restaurant ERP",
       "deleteAppDataOnUninstall": false,
-      "runAfterFinish": true
+      "runAfterFinish": true,
+      "artifactName": "Restaurant-ERP-POS-Setup-${version}.${ext}"
     },
     "files": [
       "**/*",

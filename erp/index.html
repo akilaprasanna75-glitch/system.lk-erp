@@ -3311,6 +3311,20 @@ grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
             </div>
           </div>
 
+          <!-- CARD 4.5: APP VERSION & AUTO-UPDATE CHECKER -->
+          <div class="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="font-black text-gray-800 text-sm flex items-center gap-2">
+                <i class="fa-solid fa-arrows-rotate text-blue-600"></i> Software Updates
+                <span id="appVersionBadge" class="text-[10px] bg-blue-50 text-blue-700 font-black px-2 py-0.5 rounded-full border border-blue-200">v1.0.24</span>
+              </h3>
+              <p id="appUpdateStatusText" class="text-[11px] font-bold text-gray-500 mt-0.5">GitHub Releases හරහා නවතම Desktop (.exe) / Mobile (.apk) updates ලබා ගන්න.</p>
+            </div>
+            <button type="button" onclick="checkForAppUpdatesNow()" class="bg-blue-600 hover:bg-blue-700 text-white font-black px-4 py-2 rounded-xl text-xs shadow-sm transition whitespace-nowrap cursor-pointer">
+              <i class="fa-solid fa-cloud-arrow-down mr-1"></i> Check for Updates
+            </button>
+          </div>
+
           <!-- CARD 5: OWNER-ONLY DANGER ZONE (PRE-LAUNCH TEST DATA RESET) -->
           <div id="ownerDangerZoneCard" class="hidden bg-red-50/70 p-5 sm:p-6 rounded-2xl border-2 border-red-200 shadow-sm space-y-3">
             <div class="border-b border-red-200 pb-2.5 flex justify-between items-center gap-2">

@@ -38,6 +38,10 @@ jobs:
           npm install --legacy-peer-deps
           npm run build-vendor
           npx electron-builder --win --x64 --publish never
+          echo "=== latest.yml ==="
+          cat dist/latest.yml
+          echo "=== dist files ==="
+          ls -la dist/
 
       - name: Upload Windows Release Assets
         uses: actions/upload-artifact@v4
@@ -84,6 +88,11 @@ jobs:
           echo "code=$CODE" >> $GITHUB_OUTPUT
 
       - name: Build Android APK via Capacitor
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           mkdir -p mobile-build/www
           cp erp/index.html erp/customer-display.html mobile-build/www/
@@ -116,9 +125,38 @@ jobs:
           npx cap sync android
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
           mkdir -p ../../apk-out
-          cp app/build/outputs/apk/debug/app-debug.apk "../../apk-out/RestaurantERP-v${{ steps.meta.outputs.version }}.apk"
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "✅ Using persistent release keystore (in-place updates enabled — no uninstall needed!)"
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
+            node -e '
+              const fs = require("fs");
+              const gradlePath = "app/build.gradle";
+              let g = fs.readFileSync(gradlePath, "utf8");
+              const signingBlock = `
+    signingConfigs {
+        release {
+            storeFile file("release-keystore.jks")
+            storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+        }
+    }
+`;
+              if (!g.includes("signingConfigs {")) {
+                g = g.replace(/android\s*\{/, "android {" + signingBlock);
+              }
+              g = g.replace(/buildTypes\s*\{\s*release\s*\{/, "buildTypes {\n        release {\n            signingConfig signingConfigs.release");
+              fs.writeFileSync(gradlePath, g);
+            '
+            ./gradlew assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk "../../apk-out/RestaurantERP-v${{ steps.meta.outputs.version }}.apk"
+          else
+            echo "::warning::Persistent Android keystore secrets not configured yet! Falling back to debug signing (users will have to uninstall old APK before updating). Add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD in GitHub Repo Secrets for seamless in-place updates."
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "../../apk-out/RestaurantERP-v${{ steps.meta.outputs.version }}.apk"
+          fi
 
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4

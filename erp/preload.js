@@ -63,5 +63,12 @@ vaultAddInvoice: (payload) => ipcRenderer.invoke('vault-add-invoice', payload),
   // 🔐 Secure OS-Encrypted Terminal Credentials Bridge
   saveTerminalCreds: (creds) => ipcRenderer.invoke('auth-save-terminal-creds', creds),
   getTerminalCreds: () => ipcRenderer.invoke('auth-get-terminal-creds'),
-  clearTerminalCreds: () => ipcRenderer.invoke('auth-clear-terminal-creds')
+  clearTerminalCreds: () => ipcRenderer.invoke('auth-clear-terminal-creds'),
+
+  // 🚀 Desktop Auto-Updater Bridges
+  getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
+  onAppUpdateStatus: (callback) => {
+    ipcRenderer.on('app-update-status', (event, data) => callback(data));
+  }
 });

@@ -3381,7 +3381,7 @@ if (targetTableNo) {
 }
 
 // 🚀 MOBILE APK GITHUB UPDATE DETECTOR
-const CURRENT_MOBILE_VERSION = "1.0.23";
+const CURRENT_MOBILE_VERSION = "1.0.24";
 const GITHUB_REPO_PATH = "akilaprasanna75-glitch/system.lk-erp";
 
 async function checkForMobileAppUpdates() {
@@ -3884,3 +3884,95 @@ window.addEventListener("resize", () => {
     if (backdrop) backdrop.classList.add("hidden");
   }
 });
+
+// 🚀 LIVE APP VERSION & MANUAL UPDATE CHECK (DESKTOP ELECTRON + MOBILE APK)
+function updateVersionAndStatusUI(text, tone = "slate") {
+  const statusEl = document.getElementById("appUpdateStatusText");
+  if (!statusEl) return;
+  statusEl.textContent = text;
+  statusEl.className = "text-[11px] font-bold mt-0.5 " + (
+    tone === "success" ? "text-emerald-700" :
+    tone === "error" ? "text-red-600" :
+    tone === "info" ? "text-blue-700" :
+    "text-gray-500"
+  );
+}
+
+async function initAppVersionAndUpdaterUI() {
+  const badge = document.getElementById("appVersionBadge");
+  let ver = CURRENT_MOBILE_VERSION;
+  if (window.electronAPI?.getAppVersion) {
+    try {
+      ver = await window.electronAPI.getAppVersion();
+    } catch (e) {}
+  }
+  if (badge) badge.textContent = `v${ver}`;
+
+  if (window.electronAPI?.onAppUpdateStatus) {
+    window.electronAPI.onAppUpdateStatus((payload) => {
+      if (!payload) return;
+      if (payload.status === "checking") {
+        updateVersionAndStatusUI(payload.message || "Update පරීක්ෂා කරමින්...", "info");
+      } else if (payload.status === "available") {
+        updateVersionAndStatusUI(payload.message || "නව Update එකක් හමුවිය!", "info");
+        showLiveToast("🚀 Update Available", payload.message || `Version ${payload.version} Download වෙමින්...`, "info", "fa-cloud-arrow-down");
+      } else if (payload.status === "downloading") {
+        updateVersionAndStatusUI(payload.message || `Download වෙමින්... ${payload.percent || 0}%`, "info");
+      } else if (payload.status === "downloaded") {
+        updateVersionAndStatusUI(payload.message || "Update Download අවසන්!", "success");
+      } else if (payload.status === "not-available") {
+        updateVersionAndStatusUI(payload.message || `නවතම Version එකයි (v${ver}).`, "success");
+      } else if (payload.status === "error") {
+        updateVersionAndStatusUI(`Update දෝෂය: ${payload.message || "Unknown"}`, "error");
+        showLiveToast("⚠️ Update Check Error", payload.message || "GitHub Release check failed", "warning", "fa-triangle-exclamation");
+      }
+    });
+  }
+}
+document.addEventListener("DOMContentLoaded", initAppVersionAndUpdaterUI);
+initAppVersionAndUpdaterUI();
+
+export async function checkForAppUpdatesNow() {
+  if (window.electronAPI?.checkForUpdates) {
+    updateVersionAndStatusUI("GitHub Releases පරීක්ෂා කරමින්...", "info");
+    try {
+      const res = await window.electronAPI.checkForUpdates();
+      if (res?.status === "dev") {
+        updateVersionAndStatusUI(res.message, "slate");
+        showLiveToast("ℹ️ Dev Mode", res.message, "info", "fa-circle-info");
+      } else if (res && res.success === false) {
+        updateVersionAndStatusUI(`Update දෝෂය: ${res.message || "Failed"}`, "error");
+        showLiveToast("⚠️ Update Error", res.message || "Update check failed", "warning", "fa-triangle-exclamation");
+      }
+    } catch (err) {
+      updateVersionAndStatusUI(`Update දෝෂය: ${err.message}`, "error");
+      showLiveToast("⚠️ Update Error", err.message, "warning", "fa-triangle-exclamation");
+    }
+    return;
+  }
+
+  // Mobile / Web fallback: check GitHub Releases directly
+  updateVersionAndStatusUI("නව Mobile APK එකක් තිබේදැයි පරීක්ෂා කරමින්...", "info");
+  try {
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO_PATH}/releases/latest`, {
+      headers: { 'Accept': 'application/vnd.github.v3+json' }
+    });
+    if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);
+    const releaseData = await res.json();
+    const latestVersion = (releaseData.tag_name || "").replace(/^v/, "").trim();
+    if (latestVersion && isNewerVersion(latestVersion, CURRENT_MOBILE_VERSION)) {
+      const apkAsset = (releaseData.assets || []).find(a => a.name.endsWith('.apk'));
+      const rawUrl = apkAsset ? apkAsset.browser_download_url : releaseData.html_url;
+      const apkDownloadUrl = (typeof rawUrl === "string" && rawUrl.startsWith("https://")) ? rawUrl : `https://github.com/${GITHUB_REPO_PATH}/releases/latest`;
+      updateVersionAndStatusUI(`නව Version (v${latestVersion}) ඇත!`, "info");
+      showMobileUpdateModal(latestVersion, apkDownloadUrl, releaseData.body);
+    } else {
+      updateVersionAndStatusUI(`ඔබ භාවිතා කරන්නේ නවතම Version එකයි (v${CURRENT_MOBILE_VERSION}).`, "success");
+      showLiveToast("✅ Up to Date", `ඔබ භාවිතා කරන්නේ නවතම Version එකයි (v${CURRENT_MOBILE_VERSION}).`, "success", "fa-circle-check");
+    }
+  } catch (err) {
+    updateVersionAndStatusUI(`Update දෝෂය: ${err.message}`, "error");
+    showLiveToast("⚠️ Update Error", err.message, "warning", "fa-triangle-exclamation");
+  }
+}
+window.checkForAppUpdatesNow = checkForAppUpdatesNow;
