@@ -303,6 +303,7 @@ function createOrUpdateCustomerDisplay() {
           focusable: false,
           autoHideMenuBar: true,
           title: "Customer Facing Display",
+          icon: path.join(__dirname, 'icon.png'),
           webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             nodeIntegration: false,
@@ -352,6 +353,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 700,
     title: "Restaurant ERP - SME Enterprise Edition",
+    icon: path.join(__dirname, 'icon.png'),
     frame: false,
     fullscreen: true,
     autoHideMenuBar: true,

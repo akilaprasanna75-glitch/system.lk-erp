@@ -1,6 +1,6 @@
 {
   "name": "restaurant-erp-pos",
-  "version": "1.0.26",
+  "version": "1.0.28",
   "description": "Professional Restaurant ERP & POS System",
   "main": "main.js",
   "author": "Restaurant ERP Enterprise",
@@ -35,6 +35,7 @@
     ],
     "win": {
       "target": "nsis",
+      "icon": "build/icon.ico",
       "artifactName": "Restaurant-ERP-POS-Setup-${version}.${ext}"
     },
     "nsis": {
@@ -45,6 +46,9 @@
       "shortcutName": "Restaurant ERP",
       "deleteAppDataOnUninstall": false,
       "runAfterFinish": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
       "artifactName": "Restaurant-ERP-POS-Setup-${version}.${ext}"
     },
     "files": [
