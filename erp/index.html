@@ -185,6 +185,9 @@ overflow-y: auto !important;
   .touch-kb-trigger {
     display: none !important;
   }
+  .electron-only-ctrl {
+    display: none !important;
+  }
   #viewPos #categoryFilters {
     flex-wrap: nowrap !important;
     overflow-x: auto !important;
@@ -426,7 +429,7 @@ grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
     </label>
     <div class="flex gap-1.5">
       <input type="email" id="loginEmail" onclick="openTouchKeyboard('loginEmail', 'Email ලිපිනය ඇතුළත් කරන්න', 'text')" class="flex-1 p-3 border border-gray-300 rounded-xl outline-none text-sm bg-gray-50 font-bold focus:border-blue-600 focus:bg-white transition cursor-pointer" placeholder="admin@hotel.com">
-      <button type="button" onclick="openTouchKeyboard('loginEmail', 'Email ලිපිනය ඇතුළත් කරන්න', 'text')" title="Touch Keyboard" class="touch-kb-trigger hidden md:inline-flex px-3.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-base cursor-pointer active:scale-95">
+      <button type="button" onclick="openTouchKeyboard('loginEmail', 'Email ලිපිනය ඇතුළත් කරන්න', 'text')" title="Touch Keyboard" class="touch-kb-trigger inline-flex px-3.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-base cursor-pointer active:scale-95">
         <i class="fa-solid fa-keyboard"></i>
       </button>
     </div>
@@ -437,7 +440,7 @@ grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
     </label>
     <div class="flex gap-1.5">
       <input type="password" id="loginPassword" onclick="openTouchKeyboard('loginPassword', 'මුරපදය (Password) ඇතුළත් කරන්න', 'password')" class="flex-1 p-3 border border-gray-300 rounded-xl outline-none text-sm bg-gray-50 font-bold focus:border-blue-600 focus:bg-white transition cursor-pointer" placeholder="******">
-      <button type="button" onclick="openTouchKeyboard('loginPassword', 'මුරපදය (Password) ඇතුළත් කරන්න', 'password')" title="Touch Keyboard" class="touch-kb-trigger hidden md:inline-flex px-3.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-base cursor-pointer active:scale-95">
+      <button type="button" onclick="openTouchKeyboard('loginPassword', 'මුරපදය (Password) ඇතුළත් කරන්න', 'password')" title="Touch Keyboard" class="touch-kb-trigger inline-flex px-3.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-base cursor-pointer active:scale-95">
         <i class="fa-solid fa-keyboard"></i>
       </button>
     </div>
@@ -642,7 +645,7 @@ grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
         
         <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <!-- 🖥️ Dual Screen / Customer Display Toggle Button (Desktop Electron only) -->
-          <button type="button" onclick="toggleCustomerDisplayWindow()" title="Toggle Customer Facing Display (Dual Screen)" class="electron-only-ctrl hidden md:flex w-9 h-9 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 items-center justify-center relative transition outline-none cursor-pointer">
+          <button type="button" onclick="toggleCustomerDisplayWindow()" title="Toggle Customer Facing Display (Dual Screen)" class="electron-only-ctrl flex w-9 h-9 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 items-center justify-center relative transition outline-none cursor-pointer">
             <i class="fa-solid fa-desktop text-sm text-blue-600"></i>
           </button>
 
@@ -689,12 +692,12 @@ grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
 </span>
 
 <!-- 🗕 MINIMIZE APP BUTTON (Desktop Electron only) -->
-<button type="button" onclick="minimizeApplication()" title="Minimize Window (මෘදුකාංගය පහළට ගැනීම)" class="electron-only-ctrl hidden md:flex w-9 h-9 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 hover:text-gray-900 border border-gray-200 items-center justify-center transition shadow-2xs cursor-pointer">
+<button type="button" onclick="minimizeApplication()" title="Minimize Window (මෘදුකාංගය පහළට ගැනීම)" class="electron-only-ctrl flex w-9 h-9 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 hover:text-gray-900 border border-gray-200 items-center justify-center transition shadow-2xs cursor-pointer">
   <i class="fa-solid fa-window-minimize text-xs mb-1"></i>
 </button>
 
 <!-- 🚪 DEDICATED FULLSCREEN EXIT BUTTON (Desktop Electron only) -->
-<button type="button" onclick="closeApplication()" title="Exit Restaurant ERP (මෘදුකාංගයෙන් ඉවත් වීම)" class="electron-only-ctrl hidden md:flex w-9 h-9 rounded-xl bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 items-center justify-center transition shadow-2xs cursor-pointer">
+<button type="button" onclick="closeApplication()" title="Exit Restaurant ERP (මෘදුකාංගයෙන් ඉවත් වීම)" class="electron-only-ctrl flex w-9 h-9 rounded-xl bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 items-center justify-center transition shadow-2xs cursor-pointer">
   <i class="fa-solid fa-power-off text-sm"></i>
 </button>
 </div>
@@ -828,7 +831,7 @@ grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
     <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-2 text-gray-400 text-xs"></i>
     <input type="text" id="posSearchInput" oninput="onPosSearchInput()" placeholder="Search dishes (කෑම වර්ග සොයන්න)..." class="w-full pl-7 pr-2 py-1 bg-gray-50 focus:bg-white border border-gray-200 rounded-lg text-xs outline-none transition font-medium">
   </div>
-  <button type="button" onclick="openTouchKeyboard('posSearchInput', 'Search Dishes (කෑම සොයන්න)', 'text')" title="Touch Keyboard" class="touch-kb-trigger hidden md:inline-flex px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs cursor-pointer active:scale-95">
+  <button type="button" onclick="openTouchKeyboard('posSearchInput', 'Search Dishes (කෑම සොයන්න)', 'text')" title="Touch Keyboard" class="touch-kb-trigger inline-flex px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs cursor-pointer active:scale-95">
     <i class="fa-solid fa-keyboard"></i>
   </button>
 </div>
@@ -884,7 +887,7 @@ grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
     <div class="bg-gray-50 p-1 rounded-xl border border-gray-200 space-y-1 text-xs">
       <div class="relative flex items-center gap-1">
   <input type="text" id="posCustomerSearchInput" oninput="onPosCustomerSearch(this)" placeholder="🔍 Customer (Phone/Name)..." class="flex-1 py-1 px-2 border border-gray-300 rounded-lg text-[11px] font-bold bg-white outline-none">
-  <button type="button" onclick="openTouchKeyboard('posCustomerSearchInput', 'Search Customer (Phone / Name)', 'text')" title="Touch Keyboard" class="touch-kb-trigger hidden md:inline-flex px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs cursor-pointer active:scale-95">
+  <button type="button" onclick="openTouchKeyboard('posCustomerSearchInput', 'Search Customer (Phone / Name)', 'text')" title="Touch Keyboard" class="touch-kb-trigger inline-flex px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs cursor-pointer active:scale-95">
     <i class="fa-solid fa-keyboard"></i>
   </button>
   <div id="posCustomerSearchResults" class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-xl shadow-xl z-50 max-h-32 overflow-y-auto"></div>
@@ -916,7 +919,7 @@ grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
       <i class="fa-solid fa-ticket text-amber-600 pl-1 text-[11px]"></i>
       <input type="text" id="posPromoCodeInput" list="posPromoCodesDatalist" onkeydown="if(event.key==='Enter'){event.preventDefault(); applyPromoCodeToCart();}" placeholder="Promo Code (උදා: COMBO1)..." class="flex-1 min-w-0 py-1 px-2 border border-amber-300 rounded-lg text-[11px] font-extrabold uppercase bg-white outline-none">
       <datalist id="posPromoCodesDatalist"></datalist>
-      <button type="button" onclick="openTouchKeyboard('posPromoCodeInput', 'Enter Promo Code', 'text')" title="Touch Keyboard" class="touch-kb-trigger hidden md:inline-flex px-1.5 py-1 bg-white hover:bg-amber-100 text-amber-700 border border-amber-300 rounded-lg text-[11px] cursor-pointer active:scale-95">
+      <button type="button" onclick="openTouchKeyboard('posPromoCodeInput', 'Enter Promo Code', 'text')" title="Touch Keyboard" class="touch-kb-trigger inline-flex px-1.5 py-1 bg-white hover:bg-amber-100 text-amber-700 border border-amber-300 rounded-lg text-[11px] cursor-pointer active:scale-95">
         <i class="fa-solid fa-keyboard"></i>
       </button>
       <button type="button" onclick="openPosPromoQuickPickModal()" title="Browse Active Promos" class="px-1.5 py-1 bg-white hover:bg-amber-100 text-amber-700 border border-amber-300 rounded-lg text-[11px] font-bold cursor-pointer active:scale-95">
@@ -1693,7 +1696,7 @@ grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
                   <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-gray-400 text-xs"></i>
                   <input type="text" id="customerDirectorySearchInput" oninput="onCustomerSearchInput()" placeholder="Search by Name, Phone, Email..." class="w-full pl-8 pr-3 py-1.5 border border-gray-200 rounded-xl text-xs bg-gray-50 outline-none font-bold">
                 </div>
-                <button type="button" onclick="openTouchKeyboard('customerDirectorySearchInput', 'Search Customer (Name / Phone)', 'text')" title="Touch Keyboard" class="touch-kb-trigger hidden md:inline-flex px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs cursor-pointer active:scale-95">
+                <button type="button" onclick="openTouchKeyboard('customerDirectorySearchInput', 'Search Customer (Name / Phone)', 'text')" title="Touch Keyboard" class="touch-kb-trigger inline-flex px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs cursor-pointer active:scale-95">
                   <i class="fa-solid fa-keyboard"></i>
                 </button>
                 <span id="customerCountBadge" class="text-xs bg-pink-50 text-pink-700 px-2.5 py-1 rounded-full font-bold whitespace-nowrap">0 Customers</span>
@@ -3316,7 +3319,7 @@ grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
             <div>
               <h3 class="font-black text-gray-800 text-sm flex items-center gap-2">
                 <i class="fa-solid fa-arrows-rotate text-blue-600"></i> Software Updates
-                <span id="appVersionBadge" class="text-[10px] bg-blue-50 text-blue-700 font-black px-2 py-0.5 rounded-full border border-blue-200">v1.0.24</span>
+                <span id="appVersionBadge" class="text-[10px] bg-blue-50 text-blue-700 font-black px-2 py-0.5 rounded-full border border-blue-200">v1.0.25</span>
               </h3>
               <p id="appUpdateStatusText" class="text-[11px] font-bold text-gray-500 mt-0.5">GitHub Releases හරහා නවතම Desktop (.exe) / Mobile (.apk) updates ලබා ගන්න.</p>
             </div>
@@ -3375,7 +3378,7 @@ grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
           <label class="text-[11px] text-gray-500 uppercase block mb-1">Customer Full Name (පාරිභෝගිකයාගේ නම)</label>
           <div class="flex items-center gap-1.5">
             <input type="text" id="custNameInput" required placeholder="කමල් පෙරේරා" class="flex-1 p-2.5 border rounded-xl outline-none bg-gray-50 font-bold">
-            <button type="button" onclick="openTouchKeyboard('custNameInput', 'Customer Full Name', 'text')" title="Touch Keyboard" class="touch-kb-trigger hidden md:inline-flex p-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs cursor-pointer"><i class="fa-solid fa-keyboard"></i></button>
+            <button type="button" onclick="openTouchKeyboard('custNameInput', 'Customer Full Name', 'text')" title="Touch Keyboard" class="touch-kb-trigger inline-flex p-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs cursor-pointer"><i class="fa-solid fa-keyboard"></i></button>
           </div>
         </div>
 
