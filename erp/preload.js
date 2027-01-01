@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   
   // 💾 Local Automatic Hard-Disk Backup API
   saveLocalAutoBackup: (backupData) => ipcRenderer.invoke('save-local-auto-backup', backupData),
+  saveBackupFile: (payload) => ipcRenderer.invoke('save-backup-file', payload),
   
   // 📲 Direct WhatsApp Desktop Native Protocol
   openWhatsAppDirect: ({ phone, text }) => ipcRenderer.invoke('open-whatsapp-direct', { phone, text }),

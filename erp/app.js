@@ -1516,94 +1516,271 @@ if (POS.updateCheckoutButtonsVisibility) POS.updateCheckoutButtonsVisibility();
   }
 });
 
-// 100% COMPLETE DATABASE BACKUP
+// 100% COMPLETE DATABASE BACKUP (CLOUD + ALL OFFLINE STORES + SAFE DOWNLOAD)
 export async function downloadFullDatabaseBackup() {
-  if (!dbRef || !currentTenant) return;
+  if (!currentTenant) {
+    showLiveToast("⚠️ Login Required", "Backup ගැනීමට පළමුව Login වී සිටින්න.", "warning", "fa-triangle-exclamation");
+    return;
+  }
 
   try {
     showLiveToast("💾 Preparing Backup", "සම්පූර්ණ දත්ත ගොනුව සූදානම් වෙමින් පවතී...", "info", "fa-spinner fa-spin");
-    
-    const snap = await get(ref(dbInstance, `tenants/${currentTenant}`));
-    let fullTenantData = snap.exists() ? snap.val() : JSON.parse(JSON.stringify(erpState));
 
-    if (localDB) {
+    let fullTenantData = null;
+    let usedCloud = false;
+
+    if (dbRef) {
       try {
-        const offlineInvoices = await localDB.offlineInvoices.toArray();
-        if (offlineInvoices.length > 0) {
-          if (!fullTenantData.offlineBackupPending) fullTenantData.offlineBackupPending = [];
-          fullTenantData.offlineBackupPending = offlineInvoices;
+        const snap = await withCloudTimeout(get(ref(dbInstance, `tenants/${currentTenant}`)), 20000);
+        if (snap.exists()) {
+          fullTenantData = snap.val();
+          usedCloud = true;
         }
-      } catch (dexErr) {}
+      } catch (cloudErr) {
+        console.warn("Full cloud backup timed out/offline, falling back to local snapshot:", cloudErr.message);
+      }
     }
 
+    if (!fullTenantData || typeof fullTenantData !== "object") {
+      fullTenantData = JSON.parse(JSON.stringify(erpState || {}));
+    }
+
+    // Keep Firebase tenant tree clean (legacy key removed from data)
+    delete fullTenantData.offlineBackupPending;
+
+    // Collect ALL pending offline records (Electron hard-disk vault + Browser/Mobile Dexie)
+    const offlinePending = {
+      vaultInvoices: [],
+      vaultPettyCash: [],
+      vaultAttendance: [],
+      vaultDirtyBills: [],
+      dexieInvoices: [],
+      dexiePettyCash: [],
+      dexieAttendance: []
+    };
+
+    if (window.electronAPI) {
+      try { if (window.electronAPI.vaultGetInvoices) offlinePending.vaultInvoices = (await window.electronAPI.vaultGetInvoices(currentTenant)) || []; } catch (e) {}
+      try { if (window.electronAPI.vaultGetPetty) offlinePending.vaultPettyCash = (await window.electronAPI.vaultGetPetty(currentTenant)) || []; } catch (e) {}
+      try { if (window.electronAPI.vaultGetAttendance) offlinePending.vaultAttendance = (await window.electronAPI.vaultGetAttendance(currentTenant)) || []; } catch (e) {}
+      try { if (window.electronAPI.vaultGetDirtyBills) offlinePending.vaultDirtyBills = (await window.electronAPI.vaultGetDirtyBills(currentTenant)) || []; } catch (e) {}
+    }
+
+    const activeOfflineDB = sharedOfflineDB || localDB;
+    if (activeOfflineDB) {
+      try { offlinePending.dexieInvoices = await activeOfflineDB.offlineInvoices.toArray(); } catch (e) {}
+      try { offlinePending.dexiePettyCash = await activeOfflineDB.offlinePettyCash.toArray(); } catch (e) {}
+      try { offlinePending.dexieAttendance = await activeOfflineDB.offlineAttendance.toArray(); } catch (e) {}
+    }
+
+    const countKeys = (obj) => (obj && typeof obj === "object" ? Object.keys(obj).length : 0);
+    const totalPendingOffline =
+      offlinePending.vaultInvoices.length +
+      offlinePending.vaultPettyCash.length +
+      offlinePending.vaultAttendance.length +
+      offlinePending.vaultDirtyBills.length +
+      offlinePending.dexieInvoices.filter(r => r && r.synced === 0).length +
+      offlinePending.dexiePettyCash.filter(r => r && r.synced === 0).length +
+      offlinePending.dexieAttendance.filter(r => r && r.synced === 0).length;
+
+    const hotelDisplay = currentTenantInfo?.hotelName || fullTenantData?.profile?.hotelName || "Hotel";
     const backupPayload = {
+      format: "restaurant-erp-backup",
+      schemaVersion: 2,
+      backupType: usedCloud ? "manual_full_cloud_backup" : "manual_local_fallback_snapshot",
       tenantId: currentTenant,
-      hotelName: currentTenantInfo?.hotelName || "Hotel",
+      hotelName: hotelDisplay,
       exportedAt: new Date().toISOString(),
-      systemVersion: "Enterprise SME v2.5",
-      databaseType: "Full Cloud & Offline Snapshot",
+      appVersion: CURRENT_MOBILE_VERSION,
+      source: usedCloud ? "cloud_full" : "local_fallback_snapshot",
+      isCompleteCloudBackup: usedCloud,
+      stats: {
+        invoices: countKeys(fullTenantData.invoices),
+        dishes: countKeys(fullTenantData.dishes),
+        rawItems: countKeys(fullTenantData.rawItems),
+        customers: countKeys(fullTenantData.customers),
+        suppliers: countKeys(fullTenantData.suppliers),
+        employees: countKeys(fullTenantData.employees),
+        pettyCash: countKeys(fullTenantData.pettyCash),
+        dayEndReports: countKeys(fullTenantData.dayEndReports),
+        pendingOfflineRecords: totalPendingOffline
+      },
+      offlinePending,
       data: fullTenantData
     };
 
     const jsonStr = JSON.stringify(backupPayload, null, 2);
-    const blob = new Blob([jsonStr], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    const hName = (currentTenantInfo?.hotelName || "Hotel").replace(/\s+/g, '_');
+    const safeHotel = hotelDisplay.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_") || "Hotel";
     const dStr = getLocalDateString();
-    
-    a.href = url;
-    a.download = `RestaurantERP_Backup_${hName}_${dStr}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const tagSuffix = usedCloud ? "" : "_LOCAL_ONLY";
+    const fileName = `RestaurantERP_Backup_${safeHotel}_${dStr}${tagSuffix}.json`;
 
-    showLiveToast("✅ Backup Downloaded", "100% ක් සම්පූර්ණ Backup ගොනුව සාර්ථකව Download විය.", "success", "fa-cloud-arrow-down");
+    // Windows Electron: Native Save-As dialog (USB / Desktop / Documents)
+    if (window.electronAPI && window.electronAPI.saveBackupFile) {
+      const saveRes = await window.electronAPI.saveBackupFile({
+        defaultFileName: fileName,
+        jsonContent: jsonStr
+      });
+      if (saveRes && saveRes.canceled) {
+        showLiveToast("ℹ️ Backup Canceled", "Backup save කිරීම අවලංගු කරන ලදී.", "info", "fa-circle-info");
+        return;
+      }
+      if (!saveRes || !saveRes.success) {
+        throw new Error(saveRes?.error || "Desktop backup save failed");
+      }
+    } else {
+      // Web / Android Mobile: Attach to DOM and delay URL revocation so download never cancels early
+      const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+    }
+
+    if (usedCloud) {
+      const extraNote = totalPendingOffline > 0 ? ` (+${totalPendingOffline} offline records)` : "";
+      showLiveToast("✅ Full Backup Saved", `සම්පූර්ණ Cloud Backup එක සාර්ථකව save විය${extraNote}.`, "success", "fa-cloud-arrow-down");
+    } else {
+      showLiveToast("⚠️ Local Snapshot Saved", "Internet නැති නිසා Local දත්ත පමණක් Backup විය. Internet ආවම නැවත Full Cloud Backup එකක් ගන්න.", "warning", "fa-triangle-exclamation");
+    }
   } catch (err) {
     showLiveToast("⚠️ Backup Error", "Backup සකස් කිරීමේදී දෝෂයක්: " + err.message, "warning", "fa-triangle-exclamation");
   }
 }
 window.downloadFullDatabaseBackup = downloadFullDatabaseBackup;
 
-// 1-CLICK COMPLETE DATABASE RESTORE
+// 1-CLICK COMPLETE DATABASE RESTORE (SUPPORTS FULL v2/v1, Z-REPORT AUTO-BACKUP, AND RAW EXPORT)
 export async function handleRestoreBackupFile(event) {
-  const file = event.target.files[0];
-  if (!file || !dbRef || !currentTenant) return;
+  const inputEl = event?.target;
+  const file = inputEl?.files?.[0];
+  if (!file) return;
 
-  const confirmMsg = `⚠️ අනතුරු ඇඟවීමයි!\n\nඔබ තෝරාගත් Backup ගොනුවෙන් පද්ධතිය Restore කිරීමට අවශ්‍යද?`;
-  if (!confirm(confirmMsg)) {
-    event.target.value = "";
+  if (!dbRef || !currentTenant) {
+    showLiveToast("⚠️ Cloud Required", "Restore කිරීමට Internet සම්බන්ධ කර Login වී සිටින්න.", "warning", "fa-wifi");
+    if (inputEl) inputEl.value = "";
     return;
   }
 
   try {
+    const rawText = await file.text();
+    let backupObj;
+    try {
+      backupObj = JSON.parse(rawText);
+    } catch (jsonErr) {
+      throw new Error("අවලංගු JSON ගොනුවකි (Corrupted or invalid JSON).");
+    }
+
+    if (!backupObj || typeof backupObj !== "object" || Array.isArray(backupObj)) {
+      throw new Error("අවලංගු Backup ගොනුවකි (Invalid backup structure).");
+    }
+
+    // Detect backup format safely: Full v1/v2 (`data`), Z-Report Auto Backup (`databaseSnapshot`), or raw tenant export
+    let sourceLabel = "Raw JSON Export";
+    let rawTenantData = null;
+    if (backupObj.data && typeof backupObj.data === "object" && !Array.isArray(backupObj.data)) {
+      rawTenantData = backupObj.data;
+      sourceLabel = backupObj.source === "local_fallback_snapshot" ? "Local Snapshot Backup" : "Full Cloud Backup";
+    } else if (backupObj.databaseSnapshot && typeof backupObj.databaseSnapshot === "object" && !Array.isArray(backupObj.databaseSnapshot)) {
+      rawTenantData = backupObj.databaseSnapshot;
+      sourceLabel = "Z-Report Auto Backup";
+    } else {
+      rawTenantData = backupObj;
+    }
+
+    // Strip any wrapper/non-tenant/protected keys so cloud schema stays 100% clean
+    const STRIP_KEYS = [
+      "subscription",
+      "offlineBackupPending",
+      "offlinePending",
+      "format",
+      "schemaVersion",
+      "backupType",
+      "tenantId",
+      "hotelName",
+      "exportedAt",
+      "appVersion",
+      "systemVersion",
+      "databaseType",
+      "source",
+      "isCompleteCloudBackup",
+      "stats",
+      "zReport",
+      "databaseSnapshot",
+      "date"
+    ];
+
+    const safeData = {};
+    for (const [k, v] of Object.entries(rawTenantData)) {
+      if (STRIP_KEYS.includes(k)) continue;
+      if (v === undefined) continue;
+      safeData[k] = v;
+    }
+
+    const RECOGNIZED_KEYS = [
+      "profile", "settings", "dishCategories", "dishes", "promotions",
+      "rawCategories", "rawItems", "storeIssues", "wastageLogs",
+      "areas", "tables", "kitchenOrders", "suppliers", "customers",
+      "supplierPayments", "grns", "invoices", "customerCredits",
+      "pettyCash", "employees", "attendance", "salaryAdvances",
+      "salaryAdjustments", "shiftHandovers", "dayEndReports", "activeBills"
+    ];
+    const matchedKeys = Object.keys(safeData).filter(k => RECOGNIZED_KEYS.includes(k));
+    if (matchedKeys.length === 0) {
+      throw new Error("මෙය Restaurant ERP Backup ගොනුවක් නොවේ (No valid ERP data sections found).");
+    }
+
+    // Tenant mismatch safety guard
+    const backupTenantId = backupObj.tenantId || null;
+    if (backupTenantId && backupTenantId !== currentTenant) {
+      const mismatchOk = confirm(
+        `🚨 අවවාදයයි: වෙනත් Restaurant එකක Backup එකක්!\n\n` +
+        `Backup Hotel: ${backupObj.hotelName || backupTenantId}\n` +
+        `Backup ID: ${backupTenantId}\n` +
+        `Current ID: ${currentTenant}\n\n` +
+        `ඔබට සත්‍යවම මේ වෙනත් Restaurant එකේ දත්ත වත්මන් ගිණුමට Restore කිරීමට අවශ්‍යද?`
+      );
+      if (!mismatchOk) return;
+    }
+
+    const countKeys = (obj) => (obj && typeof obj === "object" ? Object.keys(obj).length : 0);
+    const invCount = countKeys(safeData.invoices);
+    const dishCount = countKeys(safeData.dishes);
+    const custCount = countKeys(safeData.customers);
+    const empCount = countKeys(safeData.employees);
+    const backupDateStr = backupObj.exportedAt
+      ? new Date(backupObj.exportedAt).toLocaleString()
+      : (backupObj.date || "Unknown date");
+
+    const confirmMsg =
+      `⚠️ Database Restore කිරීම තහවුරු කරන්න!\n\n` +
+      `• වර්ගය: ${sourceLabel}\n` +
+      `• දිනය: ${backupDateStr}\n` +
+      `• බිල්පත් (Invoices): ${invCount}\n` +
+      `• කෑම වර්ග (Dishes): ${dishCount}\n` +
+      `• Customers: ${custCount} | Employees: ${empCount}\n\n` +
+      `මෙම Backup ගොනුවෙන් පද්ධතිය Restore කිරීමට අවශ්‍යද?`;
+
+    if (!confirm(confirmMsg)) return;
+
     showLiveToast("🔄 Restoring Database", "දත්ත පද්ධතියට Restore වෙමින් පවතී...", "info", "fa-spinner fa-spin");
-    
-    const reader = new FileReader();
-    reader.onload = async (e) => {
-      try {
-        const backupObj = JSON.parse(e.target.result);
-        const dataToRestore = backupObj.data || backupObj;
+    await withCloudTimeout(update(ref(dbInstance, `tenants/${currentTenant}`), safeData), 30000);
 
-        if (!dataToRestore || typeof dataToRestore !== "object") {
-          throw new Error("අවලංගු Backup ගොනුවකි (Invalid JSON Format).");
-        }
+    const pendingCount = backupObj.stats?.pendingOfflineRecords || 0;
+    const msg = pendingCount > 0
+      ? `Cloud දත්ත Restore විය. (Pending offline records ${pendingCount}ක් Duplicate නොවී ආරක්ෂිතව ගොනුවේ තබා ඇත.) පිටුව Refresh වේ.`
+      : "දත්ත සාර්ථකව පද්ධතියට Restore විය. පිටුව Refresh වේ.";
 
-        const safeData = { ...dataToRestore };
-        delete safeData.subscription;
-
-        await update(ref(dbInstance, `tenants/${currentTenant}`), safeData);
-
-        showLiveToast("🎉 Restore Completed", "දත්ත සාර්ථකව පද්ධතියට Restore විය. පිටුව Refresh වේ.", "success", "fa-circle-check");
-        setTimeout(() => window.location.reload(), 1500);
-      } catch (parseErr) {
-        showLiveToast("⚠️ Restore Error", "Restore දෝෂයකි: " + parseErr.message, "warning", "fa-triangle-exclamation");
-      }
-    };
-    reader.readAsText(file);
+    showLiveToast("🎉 Restore Completed", msg, "success", "fa-circle-check");
+    setTimeout(() => window.location.reload(), 1800);
   } catch (err) {
-    showLiveToast("⚠️ Restore Error", "Restore Error: " + err.message, "warning", "fa-triangle-exclamation");
+    showLiveToast("⚠️ Restore Error", "Restore දෝෂයකි: " + err.message, "warning", "fa-triangle-exclamation");
   } finally {
-    event.target.value = "";
+    if (inputEl) inputEl.value = "";
   }
 }
 window.handleRestoreBackupFile = handleRestoreBackupFile;
@@ -3158,7 +3335,7 @@ if (targetTableNo) {
 }
 
 // 🚀 MOBILE APK GITHUB UPDATE DETECTOR
-const CURRENT_MOBILE_VERSION = "1.0.21";
+const CURRENT_MOBILE_VERSION = "1.0.22";
 const GITHUB_REPO_PATH = "akilaprasanna75-glitch/system.lk-erp";
 
 async function checkForMobileAppUpdates() {

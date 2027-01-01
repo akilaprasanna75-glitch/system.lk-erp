@@ -2409,7 +2409,12 @@ export async function printAndSaveZReport() {
     try {
       if (window.electronAPI && window.electronAPI.saveLocalAutoBackup) {
         const localBackupPayload = {
+          format: "restaurant-erp-backup",
+          schemaVersion: 2,
+          backupType: "z_report_auto_backup",
           tenantId: currentTenant,
+          hotelName: currentTenantInfo?.hotelName || erpState.profile?.hotelName || "Hotel",
+          exportedAt: new Date().toISOString(),
           date: fullZReportPayload.date,
           zReport: fullZReportPayload,
           databaseSnapshot: JSON.parse(JSON.stringify(erpState))

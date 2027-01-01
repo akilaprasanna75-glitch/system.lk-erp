@@ -536,6 +536,29 @@ ipcMain.handle('save-local-auto-backup', async (event, backupData) => {
   }
 });
 
+// 💾 5B. MANUAL FULL BACKUP SAVE-AS DIALOG (Desktop / USB / Documents)
+ipcMain.handle('save-backup-file', async (event, { defaultFileName, jsonContent } = {}) => {
+  try {
+    const rawName = typeof defaultFileName === 'string' ? defaultFileName : 'RestaurantERP_Backup.json';
+    const safeName = path.basename(rawName).replace(/[^a-zA-Z0-9._-]/g, '_') || 'RestaurantERP_Backup.json';
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: 'Save Complete Database Backup',
+      defaultPath: path.join(app.getPath('documents'), safeName),
+      filters: [{ name: 'Restaurant ERP Backup (JSON)', extensions: ['json'] }]
+    });
+    if (result.canceled || !result.filePath) {
+      return { success: false, canceled: true };
+    }
+    fs.writeFileSync(result.filePath, typeof jsonContent === 'string' ? jsonContent : JSON.stringify(jsonContent, null, 2), 'utf8');
+    return { success: true, path: result.filePath };
+  } catch (err) {
+    console.error("Manual backup save failed:", err);
+    return { success: false, error: err.message };
+  } finally {
+    restoreWindowNativeFocus();
+  }
+});
+
 // 🖨️ 6. ROCK-SOLID DIRECT PRINT ENGINE
 let lastPrintTimestamp = 0;
 let lastPrintedSignature = "";
