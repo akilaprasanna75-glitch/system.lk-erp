@@ -134,16 +134,7 @@ jobs:
               const fs = require("fs");
               const gradlePath = "app/build.gradle";
               let g = fs.readFileSync(gradlePath, "utf8");
-              const signingBlock = `
-    signingConfigs {
-        release {
-            storeFile file("release-keystore.jks")
-            storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-            keyAlias System.getenv("ANDROID_KEY_ALIAS")
-            keyPassword System.getenv("ANDROID_KEY_PASSWORD")
-        }
-    }
-`;
+              const signingBlock = "\n    signingConfigs {\n        release {\n            storeFile file(\"release-keystore.jks\")\n            storePassword System.getenv(\"ANDROID_KEYSTORE_PASSWORD\")\n            keyAlias System.getenv(\"ANDROID_KEY_ALIAS\")\n            keyPassword System.getenv(\"ANDROID_KEY_PASSWORD\")\n        }\n    }\n";
               if (!g.includes("signingConfigs {")) {
                 g = g.replace(/android\s*\{/, "android {" + signingBlock);
               }
