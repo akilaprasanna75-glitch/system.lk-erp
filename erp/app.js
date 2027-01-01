@@ -33,6 +33,7 @@ import {
   equalTo,
   runTransaction
 } from './vendor/firebase.bundle.js';
+import './i18n.js';
 
 // --- IMPORT CUSTOM ERP MODULES ---
 import { 
@@ -3381,7 +3382,7 @@ if (targetTableNo) {
 }
 
 // 🚀 MOBILE APK GITHUB UPDATE DETECTOR
-const CURRENT_MOBILE_VERSION = "1.0.25";
+const CURRENT_MOBILE_VERSION = "1.0.26";
 const GITHUB_REPO_PATH = "akilaprasanna75-glitch/system.lk-erp";
 
 async function checkForMobileAppUpdates() {

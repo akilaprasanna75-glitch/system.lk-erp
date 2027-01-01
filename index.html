@@ -398,7 +398,11 @@ grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
   <!-- 1. AUTHENTICATION SCREEN -->
   <!-- ========================================== -->
   <div id="authScreen" class="flex items-center justify-center min-h-screen p-4">
-    <div class="bg-white p-6 sm:p-8 rounded-3xl shadow-2xl w-full max-w-md border border-gray-150">
+    <div class="bg-white p-6 sm:p-8 rounded-3xl shadow-2xl w-full max-w-md border border-gray-150 relative">
+      <div class="absolute top-4 right-4 flex items-center gap-0.5 bg-gray-100 p-0.5 rounded-xl border border-gray-200" data-no-i18n="1">
+        <button type="button" id="loginLangBtnSi" onclick="setAppLanguage('si')" class="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-black text-[11px] shadow-xs transition cursor-pointer">සිංහල</button>
+        <button type="button" id="loginLangBtnEn" onclick="setAppLanguage('en')" class="px-2.5 py-1 rounded-lg text-gray-600 hover:text-gray-900 font-bold text-[11px] transition cursor-pointer">EN</button>
+      </div>
       <div class="text-center mb-6">
         <div class="w-16 h-16 bg-gradient-to-tr from-blue-600 to-indigo-600 text-white rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-lg">
           <i class="fa-solid fa-utensils text-2xl"></i>
@@ -2729,7 +2733,28 @@ grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
 
         <!-- VIEW 11: SETTINGS, PROFILE, MULTI-PRINTERS, TAXES & BACKUP -->
         <div id="viewSettings" class="hidden space-y-5 max-w-4xl mx-auto">
-          
+
+          <!-- CARD 0: LANGUAGE SELECTOR (සිංහල / ENGLISH) -->
+          <div class="bg-white p-5 sm:p-6 rounded-2xl border border-gray-200 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+              <div>
+                <h3 class="font-black text-gray-800 text-base flex items-center gap-2">
+                  <i class="fa-solid fa-language text-indigo-600"></i> Language / භාෂාව
+                </h3>
+                <p class="text-xs text-gray-400 mt-0.5">Choose your preferred display language for this device (Sinhala / English).</p>
+              </div>
+              <span id="activeLanguageBadge" data-no-i18n="1" class="text-[10px] bg-indigo-50 text-indigo-700 font-black px-2.5 py-1 rounded-full border border-indigo-200">සිංහල</span>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2.5" data-no-i18n="1">
+              <button type="button" id="langBtnSi" onclick="setAppLanguage('si')" class="flex-1 py-2.5 px-3 rounded-xl border-2 border-blue-600 bg-blue-50 text-blue-800 font-black text-xs flex items-center justify-center gap-2 shadow-sm transition cursor-pointer">
+                <span>🇱🇰</span> <span>සිංහල (Sinhala)</span>
+              </button>
+              <button type="button" id="langBtnEn" onclick="setAppLanguage('en')" class="flex-1 py-2.5 px-3 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer">
+                <span>🇬🇧</span> <span>English</span>
+              </button>
+            </div>
+          </div>
+
           <!-- CARD 1: RESTAURANT PROFILE -->
           <div class="bg-white p-5 sm:p-6 rounded-2xl border border-gray-200 shadow-sm space-y-4">
             <div class="border-b border-gray-100 pb-3 flex justify-between items-center">
@@ -3323,7 +3348,7 @@ grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
             <div>
               <h3 class="font-black text-gray-800 text-sm flex items-center gap-2">
                 <i class="fa-solid fa-arrows-rotate text-blue-600"></i> Software Updates
-                <span id="appVersionBadge" class="text-[10px] bg-blue-50 text-blue-700 font-black px-2 py-0.5 rounded-full border border-blue-200">v1.0.25</span>
+                <span id="appVersionBadge" class="text-[10px] bg-blue-50 text-blue-700 font-black px-2 py-0.5 rounded-full border border-blue-200">v1.0.26</span>
               </h3>
               <p id="appUpdateStatusText" class="text-[11px] font-bold text-gray-500 mt-0.5">GitHub Releases හරහා නවතම Desktop (.exe) / Mobile (.apk) updates ලබා ගන්න.</p>
             </div>
